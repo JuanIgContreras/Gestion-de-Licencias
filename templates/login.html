@@ -5,42 +5,29 @@
 {% block body_class %}class="login-page"{% endblock %}
 
 {% block content %}
-<div class="main-container">
-
-    <div class="login-container">
-        <img src="{{ url_for('static', filename='images/logo-hcdc.png') }}" alt="Logo Gestor de Vacaciones" style="max-width: 300px; margin-bottom: 20px;">
-        <p>Por favor, inicia sesión para continuar</p>
-        <form action="" method="POST">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="input-group">
-                <label for="username">Usuario</label>
-                <input type="text" id="username" name="username" required>
-            </div>
-            <div class="input-group">
-                <label for="password">Contraseña</label>
-                <input type="password" id="password" name="password" required>
-            </div>
-            <button type="submit" class="btn">Ingresar</button>
-        </form>
-
-        <!-- INICIO: Enlace de Olvidaste Contraseña -->
-        <div class="forgot-password-container">
-            <a href="#" id="forgotPasswordLink">¿Olvidaste tu contraseña?</a>
-        </div>
-        <!-- FIN: Enlace de Olvidaste Contraseña -->
-    </div>
-
-    <div class="flash-container">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
+<div class="ingreso">
+    <div class="ingreso-caja">
+        <img src="{{ url_for('static', filename='img/logo_hcd.png') }}" alt="Diputados Corrientes">
+        <span class="etiqueta">Gestor de licencias</span>
+        <h1>Dirección<br>de Personal</h1>
+        <h2>Ingresá</h2>
+        <div class="flash-container">
+            {% with messages = get_flashed_messages(with_categories=true) %}
                 {% for category, message in messages %}
-                    <div class="alert-{{ category }}">
-                        {{ message }}
-                    </div>
+                    <div class="alert-{{ category }}">{{ message }}</div>
                 {% endfor %}
-            {% endif %}
-        {% endwith %}
+            {% endwith %}
+        </div>
+        <form action="" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="username">Usuario</label>
+            <input type="text" id="username" name="username" required autocomplete="username">
+            <label for="password">Contraseña</label>
+            <input type="password" id="password" name="password" required autocomplete="current-password">
+            <button type="submit" class="submit-btn">Ingresar</button>
+        </form>
+        <div class="ingreso-olvido"><a href="#" id="forgotPasswordLink">¿Olvidaste tu contraseña?</a></div>
     </div>
-
+    <div class="ingreso-franja"></div>
 </div>
 {% endblock %}

@@ -801,6 +801,45 @@ const OrdenPanel = {
 };
 
 // =====================================================
+// MENÚ LATERAL
+// =====================================================
+const MenuLateral = {
+    init() {
+        const boton = document.getElementById('menuLateralBtn');
+        const abrir = (abierto) => {
+            document.body.classList.toggle('menu-abierto', abierto);
+            boton?.setAttribute('aria-expanded', abierto);
+        };
+        boton?.addEventListener('click', () => abrir(!document.body.classList.contains('menu-abierto')));
+        document.getElementById('menuVelo')?.addEventListener('click', () => abrir(false));
+
+        const ocultar = (oculto) => {
+            document.body.classList.toggle('sin-menu', oculto);
+            try { localStorage.setItem('gestor:menu-oculto', oculto ? '1' : '0'); } catch (e) { /* sin almacenamiento */ }
+            document.getElementById(oculto ? 'menuMostrar' : 'menuOcultar')?.focus();
+        };
+        document.getElementById('menuOcultar')?.addEventListener('click', () => ocultar(true));
+        document.getElementById('menuMostrar')?.addEventListener('click', () => ocultar(false));
+        document.querySelectorAll('.menu-item').forEach(a => a.addEventListener('click', () => abrir(false)));
+
+        // Enlaces del menú que abren algo de la página de destino.
+        const parametros = new URLSearchParams(window.location.search);
+        if (parametros.get('accion') === 'pedir') {
+            history.replaceState(null, '', window.location.pathname);
+            ModalManager.open('requestModal');
+        }
+        const seccion = parametros.get('seccion');
+        const panel = seccion && document.querySelector(`.section-panel[data-seccion="${seccion}"]`);
+        if (panel) {
+            if (panel.querySelector('.section-content').style.display !== 'block') {
+                panel.querySelector('.section-header').click();
+            }
+            setTimeout(() => panel.scrollIntoView({ block: 'start' }), 80);
+        }
+    }
+};
+
+// =====================================================
 // ESTADO DE LA PÁGINA ENTRE RECARGAS
 // Cada carga de datos recarga la página: acá se recuerda qué sección y pestaña
 // estaban abiertas, la posición, y se reabre el modal de carga.
@@ -812,6 +851,7 @@ const EstadoPagina = {
     init() {
         this.restaurar();
         document.addEventListener('submit', (e) => {
+            this.huboAccion = true;
             if (!e.defaultPrevented) this.recordarModal(e.target);
         });
         window.addEventListener('pagehide', () => this.recordarVista());
@@ -848,7 +888,11 @@ const EstadoPagina = {
     recordarVista() {
         const secciones = [...document.querySelectorAll('.section-content')];
         this.guardar('vista', {
-            abiertas: secciones.map((s, i) => (s.style.display === 'block' ? i : -1)).filter(i => i >= 0),
+            // En el inicio, "Mis Solicitudes" solo queda abierta al recargar tras una acción;
+            // en una visita normal arranca cerrada.
+            abiertas: document.getElementById('mis-licencias') && !this.huboAccion
+                ? []
+                : secciones.map((s, i) => (s.style.display === 'block' ? i : -1)).filter(i => i >= 0),
             pestanas: [...document.querySelectorAll('.tab-button.active')].map(b => b.dataset.tab),
             scroll: window.scrollY,
         });
@@ -936,6 +980,7 @@ document.addEventListener('DOMContentLoaded', () => {
     OrdenPanel.init(); // antes de EstadoPagina: este recuerda las secciones por posición
 
     EstadoPagina.init(); // último: necesita los demás módulos ya inicializados
+    MenuLateral.init();
 });
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -1000,6 +1045,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function confirmarEliminarSolicitud(idSolicitud) {
     if (confirm("¿Estás seguro de que querés eliminar esta solicitud? Esta acción no se puede deshacer.")) {
+        EstadoPagina.huboAccion = true;
         fetch(`/eliminar_solicitud/${idSolicitud}`, {
             method: "POST",
             headers: { 'X-CSRFToken': getCsrfToken() }

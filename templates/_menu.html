@@ -1,0 +1,71 @@
+{% macro icono(nombre) -%}
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if nombre == 'inicio' %}<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
+{%- elif nombre == 'mas' %}<path d="M12 5v14M5 12h14"/>
+{%- elif nombre == 'calendario' %}<path d="M4 6h16v15H4zM4 10h16M8 3v4M16 3v4"/>
+{%- elif nombre == 'guardia' %}<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/>
+{%- elif nombre == 'persona' %}<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.500-6 8-6s8 2 8 6"/>
+{%- elif nombre == 'gente' %}<path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14c2.500.700 4 2.700 4 6"/>
+{%- elif nombre == 'descarga' %}<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>
+{%- elif nombre == 'documento' %}<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/>
+{%- elif nombre == 'bandera' %}<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>
+{%- elif nombre == 'reloj' %}<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"/>
+{%- elif nombre == 'aviso' %}<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>
+{%- elif nombre == 'reporte' %}<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-8"/>
+{%- elif nombre == 'salir' %}<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro enlace(url, nombre, texto, activo=false, numero=0, id='') -%}
+<a href="{{ url }}" class="menu-item {{ 'activo' if activo }}" {% if id %}id="{{ id }}"{% endif %}>
+    {{ icono(nombre) }}<span>{{ texto }}</span>{% if numero %}<b class="menu-numero">{{ numero }}</b>{% endif %}
+</a>
+{%- endmacro %}
+
+{% set pagina = request.endpoint %}
+{% set seccion = request.args.get('seccion') %}
+
+<div class="barra-movil no-imprimir">
+    <button type="button" id="menuLateralBtn" aria-label="Abrir el menú" aria-expanded="false">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </button>
+    <img src="{{ url_for('static', filename='img/logo_hcd.png') }}" alt="Diputados Corrientes">
+</div>
+<div class="menu-velo" id="menuVelo"></div>
+<button type="button" class="menu-mostrar no-imprimir" id="menuMostrar" aria-label="Mostrar el menú" title="Mostrar el menú">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+</button>
+
+<nav class="menu-lateral no-imprimir" aria-label="Menú principal">
+    <button type="button" class="menu-ocultar" id="menuOcultar" aria-label="Ocultar el menú" title="Ocultar el menú">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg>
+        <span>Ocultar menú</span>
+    </button>
+    <div class="menu-marca">
+        <img src="{{ url_for('static', filename='img/logo_hcd.png') }}" alt="Diputados Corrientes">
+        <span>Dirección de Personal</span>
+    </div>
+
+    {{ enlace(url_for('dashboard'), 'inicio', 'Inicio', pagina == 'dashboard') }}
+    {{ enlace(url_for('dashboard', accion='pedir'), 'mas', 'Solicitar licencia') }}
+    {{ enlace('#', 'calendario', 'Calendario', id='openCalendarioBtn') }}
+    {% if nav.guardias %}{{ enlace(url_for('ver_guardias', anio=nav.anio_guardias), 'guardia', 'Guardias de enero', pagina == 'ver_guardias') }}{% endif %}
+    {{ enlace(url_for('mi_perfil'), 'persona', 'Mis datos', pagina == 'mi_perfil') }}
+    {{ enlace(url_for('exportar_mi_historial'), 'descarga', 'Mi historial (Excel)') }}
+
+    {% if nav.agente.es_admin %}
+    <div class="menu-grupo">Administración</div>
+    {{ enlace(url_for('panel_admin', seccion='licencias'), 'documento', 'Solicitudes', pagina == 'panel_admin' and seccion in (none, 'licencias'), nav.pendientes) }}
+    {{ enlace(url_for('panel_admin', seccion='agentes'), 'gente', 'Agentes', seccion == 'agentes') }}
+    {{ enlace(url_for('panel_admin', seccion='feriados'), 'bandera', 'Feriados', seccion == 'feriados') }}
+    {{ enlace(url_for('panel_admin', seccion='plazos'), 'reloj', 'Vedas y plazos', seccion == 'plazos') }}
+    {{ enlace(url_for('panel_admin', seccion='novedades'), 'aviso', 'Novedades', seccion == 'novedades') }}
+    {{ enlace(url_for('reporte_saldos'), 'reporte', 'Reporte de agentes', pagina == 'reporte_saldos') }}
+    {{ enlace(url_for('registro_actividad'), 'reloj', 'Actividad', pagina == 'registro_actividad') }}
+    {% endif %}
+
+    <div class="menu-usuario">
+        <div class="menu-avatar">{{ nav.iniciales }}</div>
+        <div class="menu-quien"><b>{{ nav.nombre }}</b><span>{{ 'Administrador' if nav.agente.es_admin else 'Agente' }}</span></div>
+    </div>
+</nav>

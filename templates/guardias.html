@@ -6,10 +6,9 @@
 <header class="no-imprimir">
     <h1>Guardias de enero {{ anio }}</h1>
     <div>
-        <a href="{{ url_for('panel_admin') if es_admin else url_for('dashboard') }}" class="header-btn">Volver</a>
         {% if es_admin or publicada %}<button type="button" class="header-btn" onclick="window.print()">🖨️ Imprimir</button>{% endif %}
-        <a href="{{ url_for('logout') }}" class="header-btn logout">Cerrar Sesión</a>
     </div>
+    {% include '_salir.html' %}
 </header>
 
 <main class="main-content gd">

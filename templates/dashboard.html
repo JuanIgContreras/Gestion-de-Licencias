@@ -30,83 +30,91 @@
     </div>
 
     <header>
-        <h1>Hola, {{ agente.nombre_completo }}</h1>
         <div>
-            {% if proximos_feriados %}
-            <button type="button" id="openProximosFeriadosBtn" class="header-btn">📅 Próximos Feriados</button>
-            {% endif %}
-            <div class="dropdown-container">
-
-                <button id="userMenuBtn" class="header-btn user-menu-btn">
-                    <span>Acciones</span>
-                    <svg class="chevron-icon" style="transform: rotate(0deg);" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
-                </button>
-                <div id="userMenuDropdown" class="dropdown-menu">
-                    <a href="#" id="openModalBtn" class="dropdown-item">+ Solicitar Nueva Licencia</a>
-                    <a href="#" id="openCalendarioBtn" class="dropdown-item">📅 Ver Calendario</a>
-                    {% if guardias_publicadas %}<a href="{{ url_for('ver_guardias', anio=anio_guardias) }}" class="dropdown-item">🗓️ Guardias de enero</a>{% endif %}
-                    <a href="{{ url_for('mi_perfil') }}" class="dropdown-item">Mis Datos</a>
-                    <a href="{{ url_for('exportar_mi_historial') }}" class="dropdown-item">⬇️ Descargar mi historial</a>
-                    {% if agente.es_admin %}
-                        <a href="{{ url_for('panel_admin') }}" class="dropdown-item admin-alert">
-        Panel de Admin
-        {% if total_pendientes_global > 0 %}
-            <span class="badge-alert">{{ total_pendientes_global }}</span>
-        {% endif %}
-    </a>
-                    {% endif %}
-                    <div class="dropdown-divider"></div>
-                    <a href="{{ url_for('logout') }}" class="dropdown-item logout">Cerrar Sesión</a>
-                </div>
-            </div>
+            <h1>Hola, {{ nav.nombre_pila }}</h1>
+            <div class="encabezado-sub">{{ fecha_larga }}</div>
         </div>
+        <div>
+            <button type="button" id="openModalBtn" class="header-btn primario">+ Solicitar licencia</button>
+        </div>
+    {% include '_salir.html' %}
     </header>
 
     <main class="main-content">
+        {% if guardia_mia %}
+        <a class="ini-guardia" href="{{ url_for('ver_guardias', anio=anio_guardias) }}">
+            <div>
+                <span class="etiqueta">Tu guardia</span>
+                <div class="ini-guardia-fecha">{{ guardia_mia.texto }} de enero</div>
+            </div>
+            <div class="ini-dias">
+                {% for d in guardia_mia.dias %}
+                <div><span>{{ ['LUN','MAR','MIÉ','JUE','VIE','SÁB','DOM'][d.weekday()] }}</span><b>{{ d.day }}</b></div>
+                {% endfor %}
+            </div>
+        </a>
+        {% endif %}
 
-        <div class="summary-panels">
+        <div class="ini-saldos">
             {% for saldo in saldos %}
-            <div class="panel">
-                <h3>{{ saldo.label|upper }}</h3>
-                <p class="count">{{ saldo.disponibles }}</p>
-
-                {% set porcentaje = (saldo.disponibles / saldo.asignados * 100)|int if saldo.asignados > 0 else 0 %}
-                <div class="progress-container">
-                    <div class="progress-bar
-                        {% if porcentaje < 25 %}danger
-                        {% elif porcentaje < 50 %}warning
-                        {% else %}success
-                        {% endif %}"
-                        style="--progress: {{ [porcentaje, 100]|min }}%;">
-                    </div>
+            {% set color = {'LAO': '#005FA5', 'INVIERNO': '#53C2F0', 'COMPENSATORIO': '#17a673'}.get(saldo.categoria, '#012678') %}
+            {% set lleno = 201 * ([saldo.disponibles / saldo.asignados, 1]|min) if saldo.asignados > 0 else 0 %}
+            <div class="ini-saldo">
+                <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label="{{ saldo.disponibles }} de {{ saldo.asignados }} días disponibles">
+                    <circle cx="38" cy="38" r="32" fill="none" stroke="#fff" stroke-width="8"/>
+                    {% if lleno %}<circle cx="38" cy="38" r="32" fill="none" stroke="{{ color }}" stroke-width="8" stroke-linecap="round" stroke-dasharray="{{ lleno|round(1) }} 201" transform="rotate(-90 38 38)"/>{% endif %}
+                    <text x="38" y="45" text-anchor="middle" font-size="21" font-weight="800" fill="#012678">{{ saldo.disponibles }}</text>
+                </svg>
+                <div>
+                    <h3>{{ saldo.label }}</h3>
+                    <p>{{ saldo.disponibles }} de {{ saldo.asignados }} días disponibles</p>
+                    {% if saldo.pendientes > 0 %}<p>{{ saldo.pendientes }} reservado{{ 's' if saldo.pendientes != 1 else '' }} en solicitudes pendientes</p>{% endif %}
+                    {% if saldo.pedidos_proximo %}<p>({{ saldo.pedidos_proximo }} día{{ 's' if saldo.pedidos_proximo != 1 else '' }} pedido{{ 's' if saldo.pedidos_proximo != 1 else '' }} para {{ saldo.anio_proximo }})</p>{% endif %}
+                    {% if saldo.vencida %}<span class="ini-pill rojo">Plazo vencido el {{ saldo.fecha_limite.strftime('%d/%m/%Y') }}</span>
+                    {% elif saldo.tomar_hasta %}<span class="ini-pill azul">Tomar antes del {{ saldo.tomar_hasta.strftime('%d/%m') }}</span>{% endif %}
                 </div>
-                <p class="progress-label">
-                    {{ saldo.disponibles }} de {{ saldo.asignados }} días disponibles
-                    {% if saldo.pendientes > 0 %}<br><span class="saldo-pendiente-nota">({{ saldo.pendientes }} reservado{{ 's' if saldo.pendientes != 1 else '' }} en solicitudes pendientes)</span>{% endif %}
-                    {% if saldo.pedidos_proximo %}<br><span class="saldo-pendiente-nota">({{ saldo.pedidos_proximo }} día{{ 's' if saldo.pedidos_proximo != 1 else '' }} pedido{{ 's' if saldo.pedidos_proximo != 1 else '' }} para {{ saldo.anio_proximo }})</span>{% endif %}
-                    {% if saldo.tomar_hasta %}<br><span class="saldo-pendiente-nota">Para tomar hasta el {{ saldo.tomar_hasta.strftime('%d/%m/%Y') }}</span>{% endif %}
-                    {% if saldo.vencida %}<br><span class="saldo-vencido-nota">Plazo vencido el {{ saldo.fecha_limite.strftime('%d/%m/%Y') }}</span>{% endif %}
-                </p>
             </div>
             {% endfor %}
         </div>
 
-        <div class="summary-panels" style="margin-top: 20px;">
-            <div class="panel approved"><h3>APROBADAS</h3><p class="count">{{ conteos.aprobadas }}</p></div>
-            <div class="panel pending"><h3>PENDIENTES</h3><p class="count">{{ conteos.pendientes }}</p></div>
-            <div class="panel rejected"><h3>RECHAZADAS</h3><p class="count">{{ conteos.rechazadas }}</p></div>
-        </div>
+        <section class="ini-novedades {{ 'vacia' if not novedades }}">
+            <h2>Novedades de RRHH</h2>
+            {% for novedad in novedades[:2] %}
+                <article class="novedad-item">
+                    <h4>{{ novedad.titulo }}</h4>
+                    <div>{{ novedad.mensaje | safe }}</div>
+                </article>
+            {% else %}
+                <p>No hay novedades publicadas.</p>
+            {% endfor %}
+            {% if novedades|length > 2 %}
+            <details>
+                <summary>Ver anteriores ({{ novedades|length - 2 }})</summary>
+                {% for novedad in novedades[2:] %}
+                <article class="novedad-item">
+                    <h4>{{ novedad.titulo }}</h4>
+                    <div>{{ novedad.mensaje | safe }}</div>
+                </article>
+                {% endfor %}
+            </details>
+            {% endif %}
+        </section>
 
-<div class="dashboard-layout grid-permisos">
-    <!-- === MIS SOLICITUDES === -->
-    <div class="solicitudes-section panel-equal">
-        <div class="section-header">
-            <h2>Mis Solicitudes {% if notificaciones_nuevas > 0 %}<span class="badge-pendientes">{{ notificaciones_nuevas }} novedad{{ 'es' if notificaciones_nuevas != 1 }}</span>{% endif %}</h2>
-            <button class="toggle-btn" type="button" aria-label="Mostrar u ocultar mis solicitudes">
-                <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
-            </button>
-        </div>
-        <div class="section-content">
+        <div class="ini-columnas">
+            <div>
+                <div class="section-panel" id="mis-licencias">
+                    <div class="section-header">
+                        <h2>Mis Solicitudes {% if notificaciones_nuevas > 0 %}<span class="badge-pendientes">{{ notificaciones_nuevas }} novedad{{ 'es' if notificaciones_nuevas != 1 }}</span>{% endif %}</h2>
+                        <button class="toggle-btn" type="button" aria-label="Mostrar u ocultar mis solicitudes">
+                            <svg class="chevron-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+                        </button>
+                    </div>
+                    <div class="section-content">
+                        <div class="ini-conteos">
+                            <span>{{ conteos.aprobadas }} aprobadas</span>
+                            <span>{{ conteos.pendientes }} pendientes</span>
+                            <span>{{ conteos.rechazadas }} rechazadas</span>
+                        </div>
         <table class="requests-table">
             <thead>
                 <tr>
@@ -187,23 +195,25 @@
 </tbody>
 
         </table>
-        </div>
-    </div>
-
-    <!-- === NOVEDADES === -->
-    <div class="novedades-panel">
-        <h2>Novedades de RRHH</h2>
-        {% for novedad in novedades %}
-            <div class="novedad-item">
-                <h4>{{ novedad.titulo }}</h4>
-                <p>{{ novedad.mensaje | safe }}</p>
+                    </div>
+                </div>
             </div>
-        {% else %}
-            <p>No hay novedades publicadas.</p>
-        {% endfor %}
-    </div>
-</div>
-
+            <div>
+                <div class="ini-caja">
+                    <h2>Lo que viene</h2>
+                    {% set meses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'] %}
+                    {% for f in proximos_feriados %}
+                    <div class="ini-evento">
+                        <div class="ini-fecha"><b>{{ f.fecha.day }}</b><span>{{ meses[f.fecha.month - 1] }}</span></div>
+                        <div><strong>{{ f.descripcion }}</strong><small>Feriado · {{ f.fecha.year }}</small></div>
+                    </div>
+                    {% else %}
+                    <p>No hay feriados próximos cargados.</p>
+                    {% endfor %}
+                </div>
+                </div>
+            </div>
+        </div>
     </main>
 
  <!-- MODAL NUEVA SOLICITUD DE LICENCIA -->
@@ -330,44 +340,6 @@
         <button type="submit" class="submit-btn">Guardar Cambios</button>
       </div>
     </form>
-  </div>
-</div>
-
-<!-- MODAL PRÓXIMOS FERIADOS -->
-<div id="proximosFeriadosModal" class="modal">
-  <div class="modal-content">
-    <span class="close-btn" id="closeProximosFeriadosBtn">&times;</span>
-    <h2>Próximos Feriados</h2>
-    <ul class="proximos-feriados-lista">
-        {% for f in proximos_feriados %}
-        <li><strong>{{ f.fecha.strftime('%d/%m/%Y') }}</strong> — {{ f.descripcion }}</li>
-        {% else %}
-        <li>No hay feriados próximos cargados.</li>
-        {% endfor %}
-    </ul>
-  </div>
-</div>
-
-<!-- MODAL CALENDARIO DE LICENCIAS -->
-<div id="calendarioModal" class="modal">
-  <div class="modal-content" style="max-width: 900px;">
-    <span class="close-btn" id="closeCalendarioBtn">&times;</span>
-    <h2 style="text-align: center; margin-bottom: 10px;">Calendario de Licencias</h2>
-
-    <div class="calendario-header">
-      <button type="button" class="header-btn" id="mesAnteriorBtn">← Anterior</button>
-      <h3 id="mesActualTexto">Enero 2025</h3>
-      <button type="button" class="header-btn" id="mesSiguienteBtn">Siguiente →</button>
-    </div>
-
-    <div id="calendarioGrid" class="calendario-grid">
-      <!-- Se generará dinámicamente con JavaScript -->
-    </div>
-
-    <div id="licenciasLista" class="licencias-lista">
-      <h4>Licencias del mes:</h4>
-      <div id="licenciasContenido"></div>
-    </div>
   </div>
 </div>
 

@@ -6,11 +6,10 @@
 <header class="no-imprimir">
     <h1>Reporte de Agentes</h1>
     <div>
-        <a href="{{ url_for('panel_admin') }}" class="header-btn">Volver al Panel de Admin</a>
         <a href="{{ url_for('exportar_reporte_saldos') }}" class="header-btn">⬇️ Exportar a Excel</a>
         <button type="button" class="header-btn" onclick="window.print()">🖨️ Imprimir</button>
-        <a href="{{ url_for('logout') }}" class="header-btn logout">Cerrar Sesión</a>
     </div>
+    {% include '_salir.html' %}
 </header>
 
 <main class="main-content">

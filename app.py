@@ -405,6 +405,9 @@ def dashboard():
     return render_template(
         'dashboard.html',
         anio_guardias=anio_guardias,
+        guardia_mia=_mi_guardia(id_del_agente, anio_guardias),
+        fecha_larga=(f'{DIAS_SEMANA[date.today().weekday()]} {date.today().day} de '
+                     f'{MESES[date.today().month - 1]} de {date.today().year}'),
         guardias_publicadas=db.session.get(GuardiaPublicada, anio_guardias) is not None,
         agente=agente_actual,
         solicitudes=lista_solicitudes,
@@ -1304,6 +1307,40 @@ def _ajustar_lao(dias_enero_antes):
 def _anio_de_guardias():
     hoy = fecha_de_hoy()
     return hoy.year + 1 if hoy.month >= 7 else hoy.year
+
+
+@app.context_processor
+def datos_del_menu():
+    """Lo que necesita el menú lateral en cualquier pantalla con sesión."""
+    agente = db.session.get(Agente, session['id_agente']) if session.get('id_agente') else None
+    if not agente:
+        return {'nav': None}
+    anio = _anio_de_guardias()
+    nombre_pila = agente.nombre_completo.partition(',')[2].strip() or agente.nombre_completo
+    return {'nav': {
+        'agente': agente,
+        'nombre': guardias.nombre_legible(agente.nombre_completo),
+        'nombre_pila': guardias.nombre_legible(nombre_pila),
+        'iniciales': guardias.iniciales(agente.nombre_completo),
+        'pendientes': Solicitud.query.filter_by(estado='Pendiente').count() if agente.es_admin else 0,
+        'guardias': agente.es_admin or db.session.get(GuardiaPublicada, anio) is not None,
+        'anio_guardias': anio,
+    }}
+
+
+DIAS_SEMANA = ('Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo')
+MESES = ('enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre',
+         'octubre', 'noviembre', 'diciembre')
+
+
+def _mi_guardia(id_agente, anio):
+    """La guardia propia publicada que todavía no terminó, para el inicio."""
+    if db.session.get(GuardiaPublicada, anio) is None:
+        return None
+    dias = sorted(guardias.guardias_del_anio(anio).get(id_agente, ()))
+    if not dias or dias[-1] < fecha_de_hoy():
+        return None
+    return {'dias': dias, 'texto': guardias.texto_tramos(guardias.tramos(set(dias), guardias.dias_habiles(anio)))}
 
 
 def _es_admin():

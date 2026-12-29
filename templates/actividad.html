@@ -5,10 +5,7 @@
 {% block content %}
 <header>
     <h1>Registro de Actividad</h1>
-    <div>
-        <a href="{{ url_for('panel_admin') }}" class="header-btn">Volver al Panel de Admin</a>
-        <a href="{{ url_for('logout') }}" class="header-btn logout">Cerrar Sesión</a>
-    </div>
+    {% include '_salir.html' %}
 </header>
 
 <main class="main-content">

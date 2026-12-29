@@ -5,10 +5,7 @@
 {% block content %}
 <header>
     <h1>Mi Perfil</h1>
-    <div>
-        <!-- El enlace ahora tiene la clase "header-btn" para que se vea como un botón -->
-        <a href="{{ url_for('dashboard') }}" class="header-btn">Volver al Dashboard</a>
-    </div>
+    {% include '_salir.html' %}
 </header>
 
 <div class="flash-container-profile" style="padding: 0 2rem; margin-top: 1rem;">

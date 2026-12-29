@@ -4,22 +4,11 @@
 
 {% block content %}
 <header>
-    <h1>Panel de Administrador</h1>
-    <div class="dropdown-container">
-        <button type="button" id="userMenuBtn" class="header-btn user-menu-btn" aria-haspopup="true" aria-expanded="false">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
-            <span>Menú</span>
-        </button>
-        <div id="userMenuDropdown" class="dropdown-menu">
-            <a href="{{ url_for('dashboard') }}" class="dropdown-item">🏠 Volver al Dashboard</a>
-            <a href="#" id="openCalendarioBtn" class="dropdown-item">📅 Calendario</a>
-            <a href="{{ url_for('reporte_saldos') }}" class="dropdown-item">📊 Reporte de Agentes</a>
-            <a href="{{ url_for('ver_guardias') }}" class="dropdown-item">🗓️ Guardias de enero</a>
-            <a href="{{ url_for('registro_actividad') }}" class="dropdown-item">📋 Registro de Actividad</a>
-            <div class="dropdown-divider"></div>
-            <a href="{{ url_for('logout') }}" class="dropdown-item logout">Cerrar Sesión</a>
-        </div>
+    <div>
+        <h1>Administración</h1>
+        <div class="encabezado-sub">Dirección de Personal</div>
     </div>
+    {% include '_salir.html' %}
 </header>
 
 <main class="main-content">
@@ -826,28 +815,5 @@
 <form id="cerrarEjercicioForm" action="{{ url_for('cerrar_ejercicio') }}" method="POST" style="display:none;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 </form>
-
-<!-- MODAL CALENDARIO DE LICENCIAS -->
-<div id="calendarioModal" class="modal">
-  <div class="modal-content" style="max-width: 900px;">
-    <span class="close-btn" id="closeCalendarioBtn">&times;</span>
-    <h2 style="text-align: center; margin-bottom: 10px;">Calendario de Licencias</h2>
-
-    <div class="calendario-header">
-      <button type="button" class="header-btn" id="mesAnteriorBtn">← Anterior</button>
-      <h3 id="mesActualTexto">Enero 2025</h3>
-      <button type="button" class="header-btn" id="mesSiguienteBtn">Siguiente →</button>
-    </div>
-
-    <div id="calendarioGrid" class="calendario-grid">
-      <!-- Se generará dinámicamente con JavaScript -->
-    </div>
-
-    <div id="licenciasLista" class="licencias-lista">
-      <h4>Licencias del mes:</h4>
-      <div id="licenciasContenido"></div>
-    </div>
-  </div>
-</div>
 
 {% endblock %}
