@@ -82,6 +82,7 @@
                 <p class="progress-label">
                     {{ saldo.disponibles }} de {{ saldo.asignados }} días disponibles
                     {% if saldo.pendientes > 0 %}<br><span class="saldo-pendiente-nota">({{ saldo.pendientes }} reservado{{ 's' if saldo.pendientes != 1 else '' }} en solicitudes pendientes)</span>{% endif %}
+                    {% if saldo.pedidos_proximo %}<br><span class="saldo-pendiente-nota">({{ saldo.pedidos_proximo }} día{{ 's' if saldo.pedidos_proximo != 1 else '' }} pedido{{ 's' if saldo.pedidos_proximo != 1 else '' }} para {{ saldo.anio_proximo }})</span>{% endif %}
                     {% if saldo.vencida %}<br><span class="saldo-vencido-nota">Plazo vencido el {{ saldo.fecha_limite.strftime('%d/%m/%Y') }}</span>{% endif %}
                 </p>
             </div>

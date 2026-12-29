@@ -138,3 +138,26 @@ def test_migracion_es_idempotente(tmp_path):
     total_saldos = conn.execute("SELECT COUNT(*) FROM saldo_licencia WHERE id_agente=1").fetchone()[0]
     conn.close()
     assert total_saldos == 4  # una fila por categoria, no 8
+
+
+def test_migracion_agrega_la_columna_ip_al_registro_de_actividad_existente(tmp_path):
+    """La tabla registro_actividad ya existe en producción sin la columna ip:
+    la migración debe agregarla sin perder los registros anteriores."""
+    db_path = str(tmp_path / 'con_registro.db')
+    _crear_base_legada(db_path)
+    _correr_migracion(db_path)  # crea todas las tablas, incluida registro_actividad
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("INSERT INTO registro_actividad (fecha, actor, tipo, detalle) "
+                 "VALUES ('2026-11-18 10:00:00', 'Admin', 'solicitud', 'Registro viejo')")
+    conn.execute('ALTER TABLE registro_actividad DROP COLUMN ip')  # vuelve al esquema anterior
+    conn.commit()
+    assert 'ip' not in [c[1] for c in conn.execute('PRAGMA table_info(registro_actividad)')]
+    conn.close()
+
+    _correr_migracion(db_path)
+
+    conn = sqlite3.connect(db_path)
+    assert 'ip' in [c[1] for c in conn.execute('PRAGMA table_info(registro_actividad)')]
+    assert conn.execute("SELECT detalle, ip FROM registro_actividad").fetchone() == ('Registro viejo', None)
+    conn.close()

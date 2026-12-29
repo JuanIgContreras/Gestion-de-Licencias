@@ -11,13 +11,16 @@ import click
 from extensions import db, bcrypt, csrf
 from models import (
     CATEGORIAS, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
-    Solicitud, Novedad, RegistroActividad,
+    Solicitud, Novedad, RegistroActividad, Ejercicio,
 )
+import cierre
 from motor_licencias import (
     CUTOFF_HORA, cargar_feriados, contar_dias_habiles, fecha_fin_para_n_dias_habiles,
     calcular_cutoff, recalcular_por_nuevo_feriado, _obtener_o_crear_saldo,
     _normalizar_categoria, _limite_categoria, _categoria_vencida, _crear_solicitud,
     buscar_superposicion, mensaje_superposicion,
+    fecha_de_hoy, ejercicio_vigente, esta_en_ejercicio_cerrado, dias_proximo_ejercicio,
+    dias_vigentes, error_cupo_proximo,
     _sanitizar_mensaje,
 )
 
@@ -78,6 +81,7 @@ def registrar_actividad(tipo, detalle, agente=None, actor_texto=None, commit=Fal
         nombre = agente.nombre_completo if agente else 'Sistema'
     db.session.add(RegistroActividad(
         id_actor=id_actor, actor=nombre[:200], tipo=tipo, detalle=detalle[:500],
+        ip=(request.remote_addr or '')[:45] or None,
     ))
     if commit:
         db.session.commit()
@@ -138,6 +142,7 @@ def migrar_esquema():
         inspector = db.inspect(db.engine)
         cols_agente = {c['name'] for c in inspector.get_columns('agente')}
         cols_solicitud = {c['name'] for c in inspector.get_columns('solicitud')}
+        cols_registro = {c['name'] for c in inspector.get_columns('registro_actividad')}
 
         # 3) Columnas nuevas en agente / solicitud
         with db.engine.begin() as conn:
@@ -159,6 +164,15 @@ def migrar_esquema():
                 # DEFAULT 1 se aplica a las filas existentes: el historial no
                 # genera notificaciones falsas al desplegar esta columna.
                 conn.exec_driver_sql('ALTER TABLE solicitud ADD COLUMN notificado BOOLEAN DEFAULT 1')
+            if 'dias_proximo' not in cols_solicitud:
+                conn.exec_driver_sql('ALTER TABLE solicitud ADD COLUMN dias_proximo INTEGER NOT NULL DEFAULT 0')
+            if 'ip' not in cols_registro:
+                conn.exec_driver_sql('ALTER TABLE registro_actividad ADD COLUMN ip VARCHAR(45)')
+
+        # Ejercicio vigente: se fija una sola vez, la primera vez que corre.
+        if Ejercicio.query.count() == 0:
+            db.session.add(Ejercicio(anio=date.today().year))
+            db.session.commit()
 
         # 4) Backfill de fecha_fin/creado_en en solicitudes viejas, con la
         #    fórmula vieja (días corridos) porque son licencias históricas
@@ -332,6 +346,11 @@ def dashboard():
         s.categoria: s for s in SaldoLicencia.query.filter_by(id_agente=id_del_agente).all()
     }
     saldos_vista = []
+    anio_proximo = ejercicio_vigente() + 1
+    pedidos_proximo = {}
+    for s in lista_solicitudes:
+        if s.estado in ('Pendiente', 'Aprobada') and s.dias_proximo:
+            pedidos_proximo[s.tipo_licencia] = pedidos_proximo.get(s.tipo_licencia, 0) + s.dias_proximo
     for codigo, meta in CATEGORIAS.items():
         if codigo == 'EXAMEN_ESTUDIO' and not agente_actual.examen_estudio_habilitado:
             continue
@@ -354,6 +373,8 @@ def dashboard():
             'vencida': vencida,
             'fecha_limite': fecha_limite,
             'disponibles': disponibles,
+            'pedidos_proximo': pedidos_proximo.get(codigo, 0),
+            'anio_proximo': anio_proximo,
         })
 
     lista_novedades = Novedad.query.order_by(Novedad.fecha_publicacion.desc()).all()
@@ -450,6 +471,7 @@ def nueva_solicitud():
         flash(error, 'danger')
         return redirect(url_for('dashboard'))
 
+    registrar_actividad('uso', f'Cargó una solicitud: {_desc_solicitud(solicitud, agente_actual)}')
     db.session.commit()
     flash('Tu solicitud de licencia ha sido enviada correctamente.', 'success')
     return redirect(url_for('dashboard'))
@@ -516,7 +538,7 @@ def editar_solicitud_modal():
     # Libera la reserva vieja antes de validar la nueva (si la categoría no
     # cambió, saldo_viejo y saldo_nuevo terminan siendo la misma fila).
     saldo_viejo = _obtener_o_crear_saldo(solicitud.id_agente, solicitud.tipo_licencia)
-    saldo_viejo.dias_pendientes = max(0, saldo_viejo.dias_pendientes - solicitud.dias_solicitados)
+    saldo_viejo.dias_pendientes = max(0, saldo_viejo.dias_pendientes - dias_vigentes(solicitud))
 
     if categoria_nueva not in CATEGORIAS:
         db.session.rollback()
@@ -544,8 +566,23 @@ def editar_solicitud_modal():
         flash(msg, 'danger')
         return redirect(url_for('dashboard'))
 
+    if esta_en_ejercicio_cerrado(fecha_inicio):
+        db.session.rollback()
+        flash(f'El ejercicio {fecha_inicio.year} ya está cerrado: no se pueden cargar licencias con esas fechas.',
+              'danger')
+        return redirect(url_for('dashboard'))
+
+    proximos = dias_proximo_ejercicio(fecha_inicio, fecha_fin, feriados)
+    vigentes = dias_habiles - proximos
+    error = error_cupo_proximo(solicitud.id_agente, categoria_nueva, proximos, excluir_id=solicitud.id)
+    if error:
+        db.session.rollback()
+        _registrar_rechazo(f'Edición rechazada ("{error}")', categoria_nueva, fecha_inicio, fecha_fin)
+        flash(error, 'danger')
+        return redirect(url_for('dashboard'))
+
     saldo_nuevo = _obtener_o_crear_saldo(solicitud.id_agente, categoria_nueva)
-    if saldo_nuevo.dias_disponibles < dias_habiles:
+    if saldo_nuevo.dias_disponibles < vigentes:
         db.session.rollback()
         _registrar_rechazo('Edición rechazada: sin días suficientes', categoria_nueva, fecha_inicio, fecha_fin)
         flash(
@@ -555,13 +592,18 @@ def editar_solicitud_modal():
         )
         return redirect(url_for('dashboard'))
 
+    antes = _desc_solicitud(solicitud, agente_actual)
     solicitud.tipo_licencia = categoria_nueva
     solicitud.fecha_inicio = fecha_inicio
     solicitud.fecha_fin = fecha_fin
     solicitud.dias_solicitados = dias_habiles
+    solicitud.dias_proximo = proximos
     solicitud.comentario_agente = comentario
-    saldo_nuevo.dias_pendientes += dias_habiles
+    saldo_nuevo.dias_pendientes += vigentes
 
+    registrar_actividad(
+        'uso', f'Editó su solicitud: antes {antes} → ahora {_desc_solicitud(solicitud, agente_actual)}'
+    )
     db.session.commit()
     flash('La solicitud fue actualizada correctamente.', 'success')
     return redirect(url_for('dashboard'))
@@ -577,12 +619,14 @@ def mi_perfil():
     agente_a_editar = Agente.query.get(id_del_agente)
 
     if request.method == 'POST':
+        cambios_perfil = []
         nuevo_usuario = request.form.get('nombre_usuario')
         if nuevo_usuario and nuevo_usuario != agente_a_editar.usuario:
             existente = Agente.query.filter_by(usuario=nuevo_usuario).first()
             if existente and existente.id != agente_a_editar.id:
                 flash('Ese nombre de usuario ya está en uso.', 'danger')
                 return redirect(url_for('mi_perfil'))
+            cambios_perfil.append(f'usuario "{agente_a_editar.usuario}" → "{nuevo_usuario}"')
             agente_a_editar.usuario = nuevo_usuario
             session['usuario_agente'] = nuevo_usuario
             flash('Nombre de usuario actualizado.', 'success')
@@ -599,8 +643,11 @@ def mi_perfil():
                 flash('Las nuevas contraseñas no coinciden.', 'danger')
                 return redirect(url_for('mi_perfil'))
             agente_a_editar.clave_hash = bcrypt.generate_password_hash(nueva_password).decode('utf-8')
+            cambios_perfil.append('contraseña')
             flash('Contraseña actualizada correctamente.', 'success')
 
+        if cambios_perfil:
+            registrar_actividad('uso', f'Actualizó su perfil ({", ".join(cambios_perfil)})')
         db.session.commit()
         return redirect(url_for('mi_perfil'))
 
@@ -615,6 +662,7 @@ def exportar_mi_historial():
 
     agente_actual = Agente.query.get(session['id_agente'])
     solicitudes = Solicitud.query.filter_by(id_agente=session['id_agente']).order_by(Solicitud.fecha_inicio.desc()).all()
+    registrar_actividad('descarga', 'Descargó su historial de solicitudes (Excel)', commit=True)
 
     filas = []
     for s in solicitudes:
@@ -670,8 +718,23 @@ def panel_admin():
 
     total_licencias_pendientes = len(solicitudes_pendientes)
 
+    # Feriados: se muestra un año por vez, por defecto el del ejercicio vigente.
+    anio_feriados = request.args.get('anio_feriados', type=int) or ejercicio_vigente()
+    anios_feriados = sorted(
+        {f.fecha.year for f in feriados} | {ejercicio_vigente(), ejercicio_vigente() + 1, anio_feriados}
+    )
+
+    reportes_anuales = cierre.anios_con_reporte(_carpeta_reportes_anuales())
+    reporte_recien_generado = request.args.get('reporte_anual', type=int)
+
     return render_template(
         'admin_panel.html',
+        ejercicio=ejercicio_vigente(),
+        anio_feriados=anio_feriados,
+        anios_feriados=anios_feriados,
+        reportes_anuales=reportes_anuales,
+        descargar_reporte=reporte_recien_generado if reporte_recien_generado in reportes_anuales else None,
+        hoy=fecha_de_hoy(),
         pendientes=solicitudes_pendientes,
         aprobadas=solicitudes_aprobadas,
         rechazadas=solicitudes_rechazadas,
@@ -744,6 +807,7 @@ def exportar_reporte_saldos():
         flash('No tienes permiso para acceder a esta página.', 'danger')
         return redirect(url_for('dashboard'))
 
+    registrar_actividad('descarga', 'Descargó el Reporte de Agentes (Excel)', commit=True)
     filas_planas = []
     for fila in _filas_reporte_saldos():
         agente = fila['agente']
@@ -800,6 +864,7 @@ def registro_actividad():
     hasta = _fecha_o_none(request.args.get('hasta'))
     persona = request.args.get('persona', type=int)
     tipo = request.args.get('tipo') if request.args.get('tipo') in TIPOS_ACTIVIDAD else None
+    ip = (request.args.get('ip') or '').strip()[:45]
 
     consulta = RegistroActividad.query
     if desde:
@@ -810,6 +875,8 @@ def registro_actividad():
         consulta = consulta.filter(RegistroActividad.id_actor == persona)
     if tipo:
         consulta = consulta.filter(RegistroActividad.tipo == tipo)
+    if ip:
+        consulta = consulta.filter(RegistroActividad.ip.contains(ip, autoescape=True))
 
     total = consulta.count()
     total_paginas = max(1, -(-total // REGISTROS_POR_PAGINA))
@@ -838,6 +905,7 @@ def registro_actividad():
             'hasta': hasta.isoformat() if hasta else None,
             'persona': persona or None,
             'tipo': tipo,
+            'ip': ip or None,
         },
     )
 
@@ -935,7 +1003,7 @@ def agregar_feriado():
     else:
         flash('Feriado agregado correctamente.', 'success')
 
-    return redirect(url_for('panel_admin'))
+    return redirect(url_for('panel_admin', anio_feriados=fecha.year))
 
 
 @app.route('/admin/feriados/editar/<int:id_feriado>', methods=['POST'])
@@ -995,7 +1063,7 @@ def editar_feriado(id_feriado):
     else:
         flash('Feriado actualizado correctamente.', 'success')
 
-    return redirect(url_for('panel_admin'))
+    return redirect(url_for('panel_admin', anio_feriados=fecha.year))
 
 
 @app.route('/admin/feriados/importar', methods=['POST'])
@@ -1059,7 +1127,7 @@ def importar_feriados():
         f'(ya existían o datos inválidos). {total_recalculadas} solicitud(es) recalculada(s).',
         'success'
     )
-    return redirect(url_for('panel_admin'))
+    return redirect(url_for('panel_admin', anio_feriados=max(fechas_nuevas).year if fechas_nuevas else None))
 
 
 @app.route('/admin/feriados/eliminar/<int:id_feriado>', methods=['POST'])
@@ -1072,10 +1140,11 @@ def eliminar_feriado(id_feriado):
     registrar_actividad(
         'calendario', f'Eliminó el feriado {feriado.fecha.strftime("%d/%m/%Y")} ({feriado.descripcion})'
     )
+    anio = feriado.fecha.year
     db.session.delete(feriado)
     db.session.commit()
     flash('Feriado eliminado.', 'success')
-    return redirect(url_for('panel_admin'))
+    return redirect(url_for('panel_admin', anio_feriados=anio))
 
 
 @app.route('/admin/veda/agregar', methods=['POST'])
@@ -1139,12 +1208,16 @@ def guardar_limites():
         return redirect(url_for('login'))
 
     cambios = 0
+    detalle_cambios = []
     for codigo in CATEGORIAS:
         valor = request.form.get(f'limite_{codigo}', '').strip()
         limite_actual = LimiteCategoria.query.filter_by(categoria=codigo).first()
 
         if not valor:
             if limite_actual:
+                detalle_cambios.append(
+                    f'{CATEGORIAS[codigo]["label"]}: {limite_actual.fecha_limite.strftime("%d/%m/%Y")} → sin plazo'
+                )
                 db.session.delete(limite_actual)
                 cambios += 1
             continue
@@ -1157,14 +1230,21 @@ def guardar_limites():
 
         if limite_actual:
             if limite_actual.fecha_limite != fecha:
+                detalle_cambios.append(
+                    f'{CATEGORIAS[codigo]["label"]}: {limite_actual.fecha_limite.strftime("%d/%m/%Y")} → '
+                    f'{fecha.strftime("%d/%m/%Y")}'
+                )
                 limite_actual.fecha_limite = fecha
                 cambios += 1
         else:
+            detalle_cambios.append(
+                f'{CATEGORIAS[codigo]["label"]}: sin plazo → {fecha.strftime("%d/%m/%Y")}'
+            )
             db.session.add(LimiteCategoria(categoria=codigo, fecha_limite=fecha))
             cambios += 1
 
     if cambios:
-        registrar_actividad('plazos', f'Actualizó los plazos de vigencia ({cambios} cambio(s))')
+        registrar_actividad('plazos', 'Actualizó los plazos de vigencia — ' + '; '.join(detalle_cambios))
     db.session.commit()
     if cambios:
         flash('Plazos de vigencia actualizados.', 'success')
@@ -1173,13 +1253,30 @@ def guardar_limites():
     return redirect(url_for('panel_admin'))
 
 
+def _ruta_base_de_datos():
+    return app.config['SQLALCHEMY_DATABASE_URI'][len('sqlite:///'):]
+
+
+def _carpeta_reportes_anuales():
+    return os.path.join(os.path.dirname(_ruta_base_de_datos()) or basedir, 'reportes_anuales')
+
+
 @app.route('/admin/cerrar-ejercicio', methods=['POST'])
 def cerrar_ejercicio():
     if 'id_agente' not in session or not Agente.query.get(session['id_agente']).es_admin:
         flash('Acción no autorizada.', 'danger')
         return redirect(url_for('login'))
 
-    pendientes_abiertas = Solicitud.query.filter_by(estado='Pendiente').count()
+    anio = ejercicio_vigente()
+    if fecha_de_hoy() < date(anio, 12, 31):
+        msg = f'El ejercicio {anio} se puede cerrar recién a partir del 31/12/{anio}.'
+        registrar_actividad('rechazo', f'Cierre de ejercicio bloqueado: {msg}', commit=True)
+        flash(msg, 'warning')
+        return redirect(url_for('panel_admin'))
+
+    pendientes_abiertas = Solicitud.query.filter(
+        Solicitud.estado == 'Pendiente', Solicitud.fecha_inicio <= date(anio, 12, 31)
+    ).count()
     if pendientes_abiertas > 0:
         registrar_actividad(
             'rechazo',
@@ -1187,20 +1284,97 @@ def cerrar_ejercicio():
             commit=True
         )
         flash(
-            f'No se puede cerrar el ejercicio: hay {pendientes_abiertas} solicitud(es) pendiente(s) sin '
-            f'resolver. Aprobalas o rechazalas antes de continuar.',
+            f'No se puede cerrar el ejercicio: hay {pendientes_abiertas} solicitud(es) pendiente(s) de {anio} '
+            f'sin resolver. Aprobalas o rechazalas antes de continuar.',
             'danger'
         )
         return redirect(url_for('panel_admin'))
 
-    SaldoLicencia.query.update({SaldoLicencia.dias_usados: 0, SaldoLicencia.dias_pendientes: 0})
+    # Primero se guardan el reporte anual y una copia de la base. Si eso falla,
+    # no se modifica ningún saldo.
+    try:
+        cierre.guardar_archivos_de_cierre(anio, _carpeta_reportes_anuales(), _ruta_base_de_datos())
+    except Exception as e:
+        db.session.rollback()
+        flash(f'No se cerró el ejercicio porque no se pudo generar el reporte anual: {e}', 'danger')
+        return redirect(url_for('panel_admin'))
+
+    try:
+        admin = db.session.get(Agente, session['id_agente'])
+        movidos = cierre.aplicar_cierre(anio, admin.nombre_completo)
+        registrar_actividad(
+            'plazos',
+            f'Cerró el ejercicio {anio}: saldos reiniciados para {anio + 1}, '
+            f'{movidos} día(s) ya pedidos descontados del año nuevo'
+        )
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        flash(f'No se pudo cerrar el ejercicio, no se modificó ningún saldo: {e}', 'danger')
+        return redirect(url_for('panel_admin'))
+
+    flash(
+        f'Ejercicio {anio} cerrado. LAO y Examen/Estudio se renovaron; Invierno y Compensatorios quedaron en 0 '
+        f'hasta que los asignes. El reporte anual se descarga automáticamente.',
+        'success'
+    )
+    if not Feriado.query.filter(Feriado.fecha >= date(anio + 1, 1, 1), Feriado.fecha <= date(anio + 1, 12, 31)).count():
+        flash(f'Atención: todavía no hay feriados cargados para {anio + 1}.', 'warning')
+    return redirect(url_for('panel_admin', reporte_anual=anio))
+
+
+@app.route('/admin/reporte-anual/<int:anio>')
+def descargar_reporte_anual(anio):
+    if 'id_agente' not in session or not Agente.query.get(session['id_agente']).es_admin:
+        flash('No tienes permiso para acceder a esta página.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    ruta = cierre.ruta_reporte(_carpeta_reportes_anuales(), anio)
+    if not os.path.exists(ruta):
+        flash(f'No hay un reporte anual guardado para {anio}.', 'warning')
+        return redirect(url_for('panel_admin'))
+
+    registrar_actividad('descarga', f'Descargó el reporte anual {anio} (Excel)', commit=True)
+    return send_file(
+        ruta, as_attachment=True, download_name=f'reporte_anual_{anio}.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+
+@app.route('/admin/invierno/habilitar', methods=['POST'])
+def habilitar_invierno():
+    if 'id_agente' not in session or not Agente.query.get(session['id_agente']).es_admin:
+        flash('Acción no autorizada.', 'danger')
+        return redirect(url_for('login'))
+
+    dias = request.form.get('dias', type=int)
+    fecha_limite = _fecha_o_none(request.form.get('fecha_limite'))
+    if dias is None or not 0 <= dias <= 365 or fecha_limite is None:
+        flash('Indicá la cantidad de días y la fecha límite para pedirlos.', 'danger')
+        return redirect(url_for('panel_admin'))
+    if fecha_limite < fecha_de_hoy():
+        flash('La fecha límite para pedir Invierno no puede estar en el pasado.', 'danger')
+        return redirect(url_for('panel_admin'))
+
+    activos = Agente.query.filter_by(esta_activo=True).all()
+    for agente in activos:
+        _obtener_o_crear_saldo(agente.id, 'INVIERNO').dias_asignados = dias
+
+    limite = LimiteCategoria.query.filter_by(categoria='INVIERNO').first()
+    if limite:
+        limite.fecha_limite = fecha_limite
+    else:
+        db.session.add(LimiteCategoria(categoria='INVIERNO', fecha_limite=fecha_limite))
+
     registrar_actividad(
-        'plazos', 'Cerró el ejercicio: reinició los días usados y pendientes de todos los agentes'
+        'plazos',
+        f'Habilitó {CATEGORIAS["INVIERNO"]["label"]}: {dias} día(s) para {len(activos)} agentes activos, '
+        f'para pedir hasta el {fecha_limite.strftime("%d/%m/%Y")}'
     )
     db.session.commit()
     flash(
-        'Ejercicio cerrado: los saldos no gozados de las 4 categorías vencieron y se reiniciaron. '
-        'Los cupos asignados de cada agente no se modificaron.',
+        f'Invierno habilitado: {dias} día(s) para {len(activos)} agentes activos, se puede pedir hasta el '
+        f'{fecha_limite.strftime("%d/%m/%Y")}. Los casos particulares se ajustan desde "Editar" en cada agente.',
         'success'
     )
     return redirect(url_for('panel_admin'))
@@ -1356,14 +1530,18 @@ def editar_agente(id_agente):
         nombre_anterior = agente_a_editar.nombre_completo
         nombre_nuevo = request.form.get('nombre_completo')
         cambios = []
+        si_no = lambda valor: 'sí' if valor else 'no'
         if nombre_nuevo != agente_a_editar.nombre_completo:
-            cambios.append('nombre')
+            cambios.append(f'nombre "{agente_a_editar.nombre_completo}" → "{nombre_nuevo}"')
         if nuevo_usuario != agente_a_editar.usuario:
-            cambios.append('usuario')
+            cambios.append(f'usuario "{agente_a_editar.usuario}" → "{nuevo_usuario}"')
         if es_admin_form != bool(agente_a_editar.es_admin):
-            cambios.append('rol de administrador')
+            cambios.append(f'administrador: {si_no(agente_a_editar.es_admin)} → {si_no(es_admin_form)}')
         if examen_estudio_form != bool(agente_a_editar.examen_estudio_habilitado):
-            cambios.append(f'habilitación de {CATEGORIAS["EXAMEN_ESTUDIO"]["label"]}')
+            cambios.append(
+                f'habilitación de {CATEGORIAS["EXAMEN_ESTUDIO"]["label"]}: '
+                f'{si_no(agente_a_editar.examen_estudio_habilitado)} → {si_no(examen_estudio_form)}'
+            )
 
         agente_a_editar.nombre_completo = nombre_nuevo
         agente_a_editar.usuario = nuevo_usuario
@@ -1376,7 +1554,7 @@ def editar_agente(id_agente):
                 continue
             saldo = _obtener_o_crear_saldo(agente_a_editar.id, codigo)
             if int(cupo_str) != saldo.dias_asignados:
-                cambios.append(f'cupo {CATEGORIAS[codigo]["label"]}')
+                cambios.append(f'cupo {CATEGORIAS[codigo]["label"]}: {saldo.dias_asignados} → {int(cupo_str)}')
             saldo.dias_asignados = int(cupo_str)
 
         nueva_clave = request.form.get('nueva_clave')
@@ -1422,23 +1600,28 @@ def aprobar_solicitud(id_solicitud):
     categoria_final = categoria_elegida if categoria_elegida in CATEGORIAS else categoria_original
 
     saldo_original = _obtener_o_crear_saldo(agente.id, categoria_original)
+    dias = dias_vigentes(solicitud)
 
     if categoria_final != categoria_original:
+        error = error_cupo_proximo(agente.id, categoria_final, solicitud.dias_proximo, excluir_id=solicitud.id)
+        if error:
+            flash(f'No se pudo reclasificar: {error}', 'danger')
+            return redirect(url_for('panel_admin'))
         saldo_nuevo = _obtener_o_crear_saldo(agente.id, categoria_final)
-        if saldo_nuevo.dias_disponibles < solicitud.dias_solicitados:
+        if saldo_nuevo.dias_disponibles < dias:
             flash(
                 f'No se pudo reclasificar a {CATEGORIAS[categoria_final]["label"]}: '
                 f'{agente.nombre_completo} no tiene suficientes días disponibles en esa categoría '
-                f'(disponibles: {saldo_nuevo.dias_disponibles}, se necesitan: {solicitud.dias_solicitados}).',
+                f'(disponibles: {saldo_nuevo.dias_disponibles}, se necesitan: {dias}).',
                 'danger'
             )
             return redirect(url_for('panel_admin'))
-        saldo_original.dias_pendientes = max(0, saldo_original.dias_pendientes - solicitud.dias_solicitados)
-        saldo_nuevo.dias_usados += solicitud.dias_solicitados
+        saldo_original.dias_pendientes = max(0, saldo_original.dias_pendientes - dias)
+        saldo_nuevo.dias_usados += dias
         solicitud.tipo_licencia = categoria_final
     else:
-        saldo_original.dias_pendientes = max(0, saldo_original.dias_pendientes - solicitud.dias_solicitados)
-        saldo_original.dias_usados += solicitud.dias_solicitados
+        saldo_original.dias_pendientes = max(0, saldo_original.dias_pendientes - dias)
+        saldo_original.dias_usados += dias
 
     solicitud.estado = 'Aprobada'
     solicitud.notificado = False
@@ -1474,7 +1657,7 @@ def rechazar_solicitud(id_solicitud):
     categoria = _normalizar_categoria(solicitud.tipo_licencia) or solicitud.tipo_licencia
     solicitud.tipo_licencia = categoria
     saldo = _obtener_o_crear_saldo(solicitud.id_agente, categoria)
-    saldo.dias_pendientes = max(0, saldo.dias_pendientes - solicitud.dias_solicitados)
+    saldo.dias_pendientes = max(0, saldo.dias_pendientes - dias_vigentes(solicitud))
 
     solicitud.estado = 'Rechazada'
     solicitud.notificado = False
@@ -1497,6 +1680,13 @@ def rectificar_solicitud(id_solicitud):
 
     solicitud = Solicitud.query.get_or_404(id_solicitud)
     estado_anterior = solicitud.estado
+
+    if esta_en_ejercicio_cerrado(solicitud.fecha_inicio):
+        msg = (f'Esa solicitud pertenece al ejercicio {solicitud.fecha_inicio.year}, que ya está cerrado: '
+               f'no se puede modificar.')
+        registrar_actividad('rechazo', f'{msg} — {_desc_solicitud(solicitud)}', commit=True)
+        flash(msg, 'warning')
+        return redirect(url_for('panel_admin'))
 
     if estado_anterior == 'Rechazada':
         choque = buscar_superposicion(
@@ -1531,10 +1721,10 @@ def rectificar_solicitud(id_solicitud):
     saldo = _obtener_o_crear_saldo(solicitud.id_agente, categoria)
 
     if estado_anterior == 'Aprobada':
-        saldo.dias_usados = max(0, saldo.dias_usados - solicitud.dias_solicitados)
+        saldo.dias_usados = max(0, saldo.dias_usados - dias_vigentes(solicitud))
     # Si venía de Rechazada no hay nada que devolver: ya se había liberado
     # de dias_pendientes al rechazarla. En ambos casos se vuelve a reservar.
-    saldo.dias_pendientes += solicitud.dias_solicitados
+    saldo.dias_pendientes += dias_vigentes(solicitud)
 
     solicitud.estado = 'Pendiente'
     solicitud.notificado = True
@@ -1567,7 +1757,8 @@ def eliminar_solicitud(id_solicitud):
 
     try:
         saldo = _obtener_o_crear_saldo(solicitud.id_agente, solicitud.tipo_licencia)
-        saldo.dias_pendientes = max(0, saldo.dias_pendientes - solicitud.dias_solicitados)
+        saldo.dias_pendientes = max(0, saldo.dias_pendientes - dias_vigentes(solicitud))
+        registrar_actividad('uso', f'Canceló su solicitud pendiente: {_desc_solicitud(solicitud)}')
         db.session.delete(solicitud)
         db.session.commit()
         flash('La solicitud ha sido eliminada correctamente.', 'success')
@@ -1592,7 +1783,7 @@ def admin_eliminar_solicitud(id_solicitud):
     nombre = solicitud.agente.nombre_completo
     categoria = _normalizar_categoria(solicitud.tipo_licencia) or solicitud.tipo_licencia
     saldo = _obtener_o_crear_saldo(solicitud.id_agente, categoria)
-    saldo.dias_pendientes = max(0, saldo.dias_pendientes - solicitud.dias_solicitados)
+    saldo.dias_pendientes = max(0, saldo.dias_pendientes - dias_vigentes(solicitud))
     registrar_actividad('solicitud', f'Eliminó la solicitud pendiente de {_desc_solicitud(solicitud)}')
     db.session.delete(solicitud)
     db.session.commit()

@@ -101,8 +101,17 @@
         <div class="section-content">
             <div style="display:flex; gap:10px; margin-bottom: 20px; flex-wrap: wrap;">
                 <button id="openCargaOficioModalBtn" class="submit-btn" style="width: auto; background-color: #007bff;">+ Carga de Oficio</button>
-                <button id="openCerrarEjercicioBtn" class="submit-btn" style="width: auto; background-color: #6c757d;">Cerrar Ejercicio (31/12)</button>
+                <button id="openInviernoModalBtn" class="submit-btn" style="width: auto; background-color: #17a2b8;">Habilitar Invierno</button>
+                <button id="openCerrarEjercicioBtn" data-ejercicio="{{ ejercicio }}" class="submit-btn" style="width: auto; background-color: #6c757d;">Cerrar Ejercicio {{ ejercicio }}</button>
             </div>
+
+            {% if reportes_anuales %}
+            <p style="color:#6c757d; font-size: 0.9em;">Reportes anuales:
+                {% for anio in reportes_anuales %}
+                <a href="{{ url_for('descargar_reporte_anual', anio=anio) }}">⬇️ {{ anio }}</a>{% if not loop.last %} · {% endif %}
+                {% endfor %}
+            </p>
+            {% endif %}
 
             <input type="text" class="filter-input" data-filter-target=".licencias-tabla" placeholder="🔎 Buscar por agente o tipo de licencia...">
 
@@ -239,8 +248,15 @@
             <div style="display:flex; gap:10px; margin-bottom: 20px; flex-wrap: wrap;">
                 <button id="openAddFeriadoModalBtn" class="submit-btn" style="width: auto; background-color: #007bff;">+ Agregar Feriado</button>
                 <button id="openImportarFeriadosModalBtn" class="submit-btn" style="width: auto; background-color: #17a2b8;">Importar desde archivo</button>
+                <label for="feriadosAnio" style="margin-left:auto; align-self:center; color:#6c757d;">Año</label>
+                <select id="feriadosAnio" style="width:auto; padding:6px 10px; border:1px solid #ced4da; border-radius:6px;">
+                    {% for anio in anios_feriados %}
+                    <option value="{{ anio }}" {% if anio == anio_feriados %}selected{% endif %}>{{ anio }}</option>
+                    {% endfor %}
+                    <option value="">Todos</option>
+                </select>
             </div>
-            <table class="requests-table">
+            <table class="requests-table" id="feriadosTable">
                 <thead>
                     <tr>
                         <th>Fecha</th>
@@ -251,7 +267,7 @@
                 </thead>
                 <tbody>
                     {% for f in feriados %}
-                    <tr>
+                    <tr data-anio="{{ f.fecha.year }}" {% if f.fecha.year != anio_feriados %}style="display:none;"{% endif %}>
                         <td>{{ f.fecha.strftime('%d/%m/%Y') }}</td>
                         <td style="text-align: left;">{{ f.descripcion }}</td>
                         <td>{{ f.tipo }}</td>
@@ -265,9 +281,10 @@
                             </form>
                         </td>
                     </tr>
-                    {% else %}
-                    <tr><td colspan="4">No hay feriados cargados.</td></tr>
                     {% endfor %}
+                    <tr id="feriadosVacio" {% if feriados|selectattr('fecha.year', 'equalto', anio_feriados)|list %}style="display:none;"{% endif %}>
+                        <td colspan="4">No hay feriados cargados para el año elegido.</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -567,6 +584,35 @@
 </div>
 
 <!-- Modal para Carga de Oficio -->
+<div id="inviernoModal" class="modal">
+  <div class="modal-content">
+    <span class="close-btn" id="closeInviernoModalBtn">&times;</span>
+    <h2>Habilitar {{ categorias.INVIERNO.label }}</h2>
+    <p style="color:#6c757d;">Asigna la misma cantidad de días a todos los agentes activos (reemplaza lo que
+        tuvieran asignado). Después podés ajustar casos particulares desde "Editar" en cada agente.</p>
+    <form action="{{ url_for('habilitar_invierno') }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="invierno-dias">Cantidad de días</label>
+        <input type="number" id="invierno-dias" name="dias" min="0" max="365" required>
+      </div>
+      <div class="form-group">
+        <label for="invierno-limite">Se puede pedir hasta</label>
+        <input type="date" id="invierno-limite" name="fecha_limite" min="{{ hoy.isoformat() }}" required>
+      </div>
+      <button type="submit" class="submit-btn">Habilitar</button>
+    </form>
+  </div>
+</div>
+
+{% if descargar_reporte %}
+<script>
+    window.addEventListener('load', () => {
+        window.location.href = {{ url_for('descargar_reporte_anual', anio=descargar_reporte)|tojson }};
+    });
+</script>
+{% endif %}
+
 <div id="cargaOficioModal" class="modal">
   <div class="modal-content">
     <span class="close-btn" id="closeCargaOficioModalBtn">&times;</span>

@@ -389,6 +389,19 @@ const FeriadosManagement = {
         if (openImport) openImport.addEventListener('click', () => ModalManager.open('importarFeriadosModal'));
         ModalManager.setupCloseButton('closeImportarFeriadosModalBtn', 'importarFeriadosModal');
 
+        const selectorAnio = document.getElementById('feriadosAnio');
+        if (selectorAnio) {
+            selectorAnio.addEventListener('change', () => {
+                let visibles = 0;
+                document.querySelectorAll('#feriadosTable tr[data-anio]').forEach(fila => {
+                    const mostrar = !selectorAnio.value || fila.dataset.anio === selectorAnio.value;
+                    fila.style.display = mostrar ? '' : 'none';
+                    if (mostrar) visibles++;
+                });
+                document.getElementById('feriadosVacio').style.display = visibles ? 'none' : '';
+            });
+        }
+
         ModalManager.setupCloseButton('closeEditFeriadoModalBtn', 'editFeriadoModal');
         document.querySelectorAll('.edit-feriado-btn').forEach(btn => {
             btn.addEventListener('click', function () {
@@ -446,12 +459,20 @@ const CargaOficioManagement = {
 // =====================================================
 const CierreEjercicioManagement = {
     init() {
+        const openInvierno = document.getElementById('openInviernoModalBtn');
+        if (openInvierno) openInvierno.addEventListener('click', () => ModalManager.open('inviernoModal'));
+        ModalManager.setupCloseButton('closeInviernoModalBtn', 'inviernoModal');
+
         const btn = document.getElementById('openCerrarEjercicioBtn');
         if (!btn) return;
         btn.addEventListener('click', () => {
+            const anio = Number(btn.dataset.ejercicio);
             Swal.fire({
-                title: 'Cerrar Ejercicio',
-                html: 'Los saldos <strong>no gozados</strong> de las 4 categorías de todos los agentes vencerán y se reiniciarán a 0. Los cupos asignados no se modifican.<br><br>Si hay solicitudes pendientes sin resolver, la operación se bloqueará hasta que las gestiones.<br><br>Esta acción no se puede deshacer. ¿Confirmar?',
+                title: `Cerrar Ejercicio ${anio}`,
+                html: `Todos los días <strong>no usados</strong> de ${anio} se pierden.<br><br>` +
+                    `LAO y Examen/Estudio se renuevan con el mismo cupo. Invierno y Compensatorios quedan en 0 hasta que los asignes.<br><br>` +
+                    `Antes de modificar nada se genera y descarga el <strong>reporte anual</strong>.<br><br>` +
+                    `Esta acción no se puede deshacer. ¿Confirmar?`,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'Cerrar Ejercicio',

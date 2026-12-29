@@ -10,7 +10,10 @@ from datetime import date, datetime, time, timedelta
 import bleach
 
 from extensions import db
-from models import CATEGORIAS, Feriado, LimiteCategoria, SaldoLicencia, Solicitud
+from models import (
+    CATEGORIAS, CATEGORIAS_SIN_CUPO_AL_CIERRE, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia,
+    Solicitud,
+)
 
 CUTOFF_HORA = time(20, 0)
 
@@ -74,13 +77,67 @@ def calcular_cutoff(fecha_inicio: date, feriados: set) -> datetime:
     return datetime.combine(dia_habil_anterior(fecha_inicio, feriados), CUTOFF_HORA)
 
 
+# --- EJERCICIO (AÑO DE LICENCIAS) ---
+def fecha_de_hoy() -> date:
+    return date.today()
+
+
+def ejercicio_vigente() -> int:
+    abierto = (Ejercicio.query.filter(Ejercicio.cerrado_en.is_(None))
+               .order_by(Ejercicio.anio.desc()).first())
+    return abierto.anio if abierto else fecha_de_hoy().year
+
+
+def esta_en_ejercicio_cerrado(fecha: date) -> bool:
+    ultimo = (Ejercicio.query.filter(Ejercicio.cerrado_en.isnot(None))
+              .order_by(Ejercicio.anio.desc()).first())
+    return ultimo is not None and fecha.year <= ultimo.anio
+
+
+def dias_proximo_ejercicio(fecha_inicio: date, fecha_fin: date, feriados: set) -> int:
+    """Días hábiles del rango que caen después del ejercicio vigente."""
+    primero = date(ejercicio_vigente() + 1, 1, 1)
+    if fecha_fin < primero:
+        return 0
+    return contar_dias_habiles(max(fecha_inicio, primero), fecha_fin, feriados)
+
+
+def dias_vigentes(solicitud) -> int:
+    """Días de la solicitud que cuentan en los saldos del ejercicio vigente."""
+    return max(0, solicitud.dias_solicitados - (solicitud.dias_proximo or 0))
+
+
+def error_cupo_proximo(id_agente: int, categoria: str, dias: int, excluir_id=None):
+    """Controla que los días pedidos para el año siguiente entren en el cupo que
+    el agente va a tener ese año. Devuelve el mensaje de error o None."""
+    if dias <= 0:
+        return None
+    anio = ejercicio_vigente() + 1
+    etiqueta = CATEGORIAS[categoria]['label']
+    if categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE:
+        return f'Los días de {etiqueta} de {anio} todavía no están asignados.'
+
+    saldo = SaldoLicencia.query.filter_by(id_agente=id_agente, categoria=categoria).first()
+    consulta = db.session.query(db.func.coalesce(db.func.sum(Solicitud.dias_proximo), 0)).filter(
+        Solicitud.id_agente == id_agente,
+        Solicitud.tipo_licencia == categoria,
+        Solicitud.estado.in_(('Pendiente', 'Aprobada')),
+    )
+    if excluir_id is not None:
+        consulta = consulta.filter(Solicitud.id != excluir_id)
+    disponibles = max(0, (saldo.dias_asignados if saldo else 0) - consulta.scalar())
+    if dias > disponibles:
+        return f'No hay suficientes días de {etiqueta} para {anio}. Disponibles: {disponibles}.'
+    return None
+
+
 def recalcular_por_nuevo_feriado(fecha_feriado: date) -> list:
     """Se llama justo después de agregar un Feriado nuevo. Busca Solicitud
     Aprobada cuyo rango contenga esa fecha, resta 1 día hábil, recalcula
     fecha_fin y devuelve 1 día al saldo del agente. Si el resultado quedaría
     en 0 días hábiles, no se toca automáticamente: se marca para revisión
     manual del admin (no se puede eliminar en silencio una licencia aprobada)."""
-    if fecha_feriado.weekday() >= 5:
+    if fecha_feriado.weekday() >= 5 or esta_en_ejercicio_cerrado(fecha_feriado):
         return []
 
     afectadas = Solicitud.query.filter(
@@ -107,7 +164,10 @@ def recalcular_por_nuevo_feriado(fecha_feriado: date) -> list:
         else:
             s.dias_solicitados = nuevos_dias
             s.fecha_fin = fecha_fin_para_n_dias_habiles(s.fecha_inicio, nuevos_dias, feriados)
-            saldo.dias_usados = max(0, saldo.dias_usados - 1)
+            if fecha_feriado.year > ejercicio_vigente():
+                s.dias_proximo = max(0, (s.dias_proximo or 0) - 1)
+            else:
+                saldo.dias_usados = max(0, saldo.dias_usados - 1)
         resultado.append(s)
 
     db.session.commit()
@@ -204,6 +264,8 @@ def _crear_solicitud(agente, categoria, fecha_inicio, fecha_fin, comentario,
         return None, f"No tenés habilitada la categoría {CATEGORIAS['EXAMEN_ESTUDIO']['label']}."
     if fecha_fin < fecha_inicio:
         return None, 'La fecha de fin no puede ser anterior a la fecha de inicio.'
+    if esta_en_ejercicio_cerrado(fecha_inicio):
+        return None, f'El ejercicio {fecha_inicio.year} ya está cerrado: no se pueden cargar licencias con esas fechas.'
 
     feriados = cargar_feriados()
     dias_habiles = contar_dias_habiles(fecha_inicio, fecha_fin, feriados)
@@ -215,10 +277,15 @@ def _crear_solicitud(agente, categoria, fecha_inicio, fecha_fin, comentario,
         existente, inicio, fin = choque
         return None, mensaje_superposicion(agente, existente, inicio, fin, es_oficio)
 
+    proximos = dias_proximo_ejercicio(fecha_inicio, fecha_fin, feriados)
+    vigentes = dias_habiles - proximos
     saldo = _obtener_o_crear_saldo(agente.id, categoria)
-    if saldo.dias_disponibles < dias_habiles:
+    if saldo.dias_disponibles < vigentes:
         return None, (f'No tenés suficientes días disponibles en {CATEGORIAS[categoria]["label"]}. '
                        f'Disponibles: {saldo.dias_disponibles}.')
+    error = error_cupo_proximo(agente.id, categoria, proximos)
+    if error:
+        return None, error
 
     estado = 'Aprobada' if es_oficio else 'Pendiente'
     solicitud = Solicitud(
@@ -226,6 +293,7 @@ def _crear_solicitud(agente, categoria, fecha_inicio, fecha_fin, comentario,
         fecha_inicio=fecha_inicio,
         fecha_fin=fecha_fin,
         dias_solicitados=dias_habiles,
+        dias_proximo=proximos,
         comentario_agente=comentario,
         comentario_admin=comentario_admin,
         id_agente=agente.id,
@@ -240,8 +308,8 @@ def _crear_solicitud(agente, categoria, fecha_inicio, fecha_fin, comentario,
     db.session.add(solicitud)
 
     if es_oficio:
-        saldo.dias_usados += dias_habiles
+        saldo.dias_usados += vigentes
     else:
-        saldo.dias_pendientes += dias_habiles
+        saldo.dias_pendientes += vigentes
 
     return solicitud, None

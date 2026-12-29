@@ -12,7 +12,7 @@ from extensions import db
 # en estas 4 categorías fijas. "Permisos" (franquicias horarias) ya no existe.
 CATEGORIAS = {
     'LAO':            {'label': 'Licencia Anual Ordinaria (LAO)', 'cupo_default': 22},
-    'INVIERNO':       {'label': 'Licencia de Invierno (Feria)',   'cupo_default': 10},
+    'INVIERNO':       {'label': 'Licencia de Invierno (Feria)',   'cupo_default': 0},
     'COMPENSATORIO':  {'label': 'Compensatorios',                 'cupo_default': 0},
     'EXAMEN_ESTUDIO': {'label': 'Examen / Estudio',               'cupo_default': 20},
 }
@@ -33,6 +33,17 @@ class Agente(db.Model):
 
     def __repr__(self):
         return f'<Agente {self.usuario}>'
+
+
+# Al cerrar el ejercicio estas categorías quedan en 0 hasta que el admin las asigne.
+CATEGORIAS_SIN_CUPO_AL_CIERRE = ('INVIERNO', 'COMPENSATORIO')
+
+
+class Ejercicio(db.Model):
+    """Un año de licencias. El vigente es el que todavía no tiene cerrado_en."""
+    anio = db.Column(db.Integer, primary_key=True)
+    cerrado_en = db.Column(db.DateTime, nullable=True)
+    cerrado_por = db.Column(db.String(200), nullable=True)
 
 
 class SaldoLicencia(db.Model):
@@ -113,6 +124,9 @@ class Solicitud(db.Model):
     # agente un aviso de "novedad" en su próxima visita al dashboard, que se
     # marca como visto automáticamente al mostrarlo una vez.
     notificado = db.Column(db.Boolean, default=True, nullable=False)
+    # Cuántos de los días pedidos caen en el año siguiente al ejercicio vigente:
+    # todavía no se descuentan de ningún saldo, pasan al año nuevo en el cierre.
+    dias_proximo = db.Column(db.Integer, default=0, nullable=False)
 
     def __repr__(self):
         return f'<Solicitud {self.id} - {self.tipo_licencia}>'
@@ -136,6 +150,8 @@ TIPOS_ACTIVIDAD = {
     'plazos': 'Plazos y cierre de ejercicio',
     'novedad': 'Novedades',
     'ingreso': 'Ingresos al sistema',
+    'uso': 'Actividad de los agentes',
+    'descarga': 'Descargas de reportes',
     'rechazo': 'Intentos rechazados',
 }
 
@@ -149,6 +165,7 @@ class RegistroActividad(db.Model):
     fecha = db.Column(db.DateTime, nullable=False, default=datetime.now, index=True)
     id_actor = db.Column(db.Integer, nullable=True, index=True)
     actor = db.Column(db.String(200), nullable=False)
+    ip = db.Column(db.String(45), nullable=True)
     tipo = db.Column(db.String(20), nullable=False, index=True)
     detalle = db.Column(db.String(500), nullable=False)
 

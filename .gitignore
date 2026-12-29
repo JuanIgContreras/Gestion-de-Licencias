@@ -20,3 +20,6 @@ database.backup-*.db
 *.xlsx
 # Backups automáticos de la base (ver backup_db.py)
 backups/
+
+# Reportes anuales y copias de cierre (datos personales)
+reportes_anuales/

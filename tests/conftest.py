@@ -23,7 +23,7 @@ os.environ.setdefault('SECRET_KEY', 'clave-de-test-nunca-usar-en-produccion')
 import app as flask_app_module  # noqa: E402
 import motor_licencias as motor  # noqa: E402
 from extensions import db, bcrypt  # noqa: E402
-from models import CATEGORIAS, Agente, SaldoLicencia  # noqa: E402
+from models import CATEGORIAS, Agente, Ejercicio, SaldoLicencia  # noqa: E402
 
 
 @pytest.fixture(scope='session')
@@ -44,6 +44,10 @@ def base_limpia(app):
     with app.app_context():
         db.drop_all()
         db.create_all()
+        # Ejercicio vigente en el año que viene: así las fechas relativas a hoy de
+        # los tests nunca caen en "el año siguiente", se corran cuando se corran.
+        db.session.add(Ejercicio(anio=dt.date.today().year + 1))
+        db.session.commit()
     yield
 
 

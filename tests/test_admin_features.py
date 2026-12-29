@@ -3,6 +3,7 @@ veda administrativa, plazos de vigencia por categoría, reclasificación al
 aprobar y cierre de ejercicio."""
 import datetime as dt
 
+import app as app_mod
 from conftest import login_como
 from extensions import db
 from models import Feriado, LimiteCategoria, PeriodoVeda, SaldoLicencia, Solicitud
@@ -287,7 +288,9 @@ def test_reclasificacion_sin_saldo_en_la_nueva_categoria_es_rechazada(app, clien
 
 # --- CIERRE DE EJERCICIO ---
 
-def test_cierre_de_ejercicio_resetea_usados_y_respeta_asignados(app, client, admin_id, agente_id, proximo_dia_habil):
+def test_cierre_de_ejercicio_resetea_usados_y_respeta_asignados(app, client, admin_id, agente_id, proximo_dia_habil, monkeypatch):
+    anio = dt.date.today().year + 1  # ejercicio vigente en los tests
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: dt.date(anio, 12, 31))
     login_como(client, agente_id, 'agente_test')
     lunes = proximo_dia_habil(14)
     client.post('/nueva-solicitud', data={
@@ -308,7 +311,9 @@ def test_cierre_de_ejercicio_resetea_usados_y_respeta_asignados(app, client, adm
     assert pendientes == 0
 
 
-def test_cierre_de_ejercicio_se_bloquea_con_pendientes_abiertas(app, client, admin_id, agente_id, proximo_dia_habil):
+def test_cierre_de_ejercicio_se_bloquea_con_pendientes_abiertas(app, client, admin_id, agente_id, proximo_dia_habil, monkeypatch):
+    anio = dt.date.today().year + 1  # ejercicio vigente en los tests
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: dt.date(anio, 12, 31))
     login_como(client, agente_id, 'agente_test')
     lunes = proximo_dia_habil(14)
     client.post('/nueva-solicitud', data={
@@ -321,3 +326,38 @@ def test_cierre_de_ejercicio_se_bloquea_con_pendientes_abiertas(app, client, adm
 
     asignados, usados, pendientes = _saldo(app, agente_id, 'LAO')
     assert pendientes == 1  # no se toco nada
+
+
+# --- FILTRO DE FERIADOS POR AÑO ---
+
+def test_el_panel_muestra_por_defecto_los_feriados_del_ejercicio_vigente(app, client, admin_id):
+    vigente = dt.date.today().year + 1  # ejercicio vigente en los tests
+    with app.app_context():
+        db.session.add_all([
+            Feriado(fecha=dt.date(vigente, 5, 25), descripcion='Del vigente'),
+            Feriado(fecha=dt.date(vigente + 1, 5, 25), descripcion='Del siguiente'),
+        ])
+        db.session.commit()
+    login_como(client, admin_id, 'admin_test')
+
+    def oculta(html, anio):
+        return f'<tr data-anio="{anio}" style="display:none;">' in html
+
+    html = client.get('/admin').get_data(as_text=True)
+    assert not oculta(html, vigente) and oculta(html, vigente + 1)
+    assert f'<option value="{vigente}" selected>' in html
+
+    html = client.get(f'/admin?anio_feriados={vigente + 1}').get_data(as_text=True)
+    assert oculta(html, vigente) and not oculta(html, vigente + 1)
+
+
+def test_al_agregar_o_eliminar_un_feriado_el_panel_queda_en_su_anio(app, client, admin_id):
+    login_como(client, admin_id, 'admin_test')
+    fecha = dt.date(dt.date.today().year + 3, 5, 25)
+    r = client.post('/admin/feriados/agregar', data={
+        'fecha': fecha.isoformat(), 'descripcion': 'Lejano', 'tipo': 'Nacional'})
+    assert r.location.endswith(f'anio_feriados={fecha.year}')
+    with app.app_context():
+        feriado_id = Feriado.query.filter_by(fecha=fecha).first().id
+    r = client.post(f'/admin/feriados/eliminar/{feriado_id}')
+    assert r.location.endswith(f'anio_feriados={fecha.year}')

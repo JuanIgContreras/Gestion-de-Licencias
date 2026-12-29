@@ -181,3 +181,104 @@ def test_la_app_no_ofrece_ninguna_ruta_para_borrar_o_editar_registros(client, ad
     for metodo in ('post', 'put', 'delete'):
         assert getattr(client, metodo)('/admin/actividad').status_code == 405
     assert client.post('/admin/actividad/eliminar/1').status_code == 404
+
+
+# --- IP DE ORIGEN Y ACTIVIDAD DE LOS AGENTES ---
+
+def _ips(app, tipo=None):
+    with app.app_context():
+        q = RegistroActividad.query
+        if tipo:
+            q = q.filter_by(tipo=tipo)
+        return [r.ip for r in q.order_by(RegistroActividad.id).all()]
+
+
+def test_cada_registro_guarda_la_ip_de_origen(app, client, crear_agente):
+    crear_agente('juan', password='clave123')
+    client.post('/', data={'username': 'juan', 'password': 'clave123'},
+                environ_overrides={'REMOTE_ADDR': '192.168.9.77'})
+    app.test_client().post('/', data={'username': 'fantasma', 'password': 'x'},
+                           environ_overrides={'REMOTE_ADDR': '10.0.0.5'})
+    assert _ips(app, 'ingreso') == ['192.168.9.77', '10.0.0.5']
+
+
+def test_acciones_del_agente_quedan_registradas_con_su_ip(app, client, agente_id, proximo_dia_habil):
+    login_como(client, agente_id, 'agente_test')
+    lunes = proximo_dia_habil(14)
+    martes = lunes + dt.timedelta(days=1)
+    ip = {'REMOTE_ADDR': '192.168.9.50'}
+
+    client.post('/nueva-solicitud', data={
+        'tipo_licencia': 'LAO', 'fecha_inicio': lunes.isoformat(), 'fecha_fin': lunes.isoformat()},
+        environ_overrides=ip)
+    with app.app_context():
+        sol_id = Solicitud.query.filter_by(id_agente=agente_id).first().id
+    client.post('/editar-solicitud-modal', data={
+        'id_solicitud': sol_id, 'tipo_licencia': 'INVIERNO',
+        'fecha_inicio': martes.isoformat(), 'fecha_fin': martes.isoformat()}, environ_overrides=ip)
+    client.post(f'/eliminar_solicitud/{sol_id}', data={}, environ_overrides=ip)
+
+    regs = _registros(app, tipo='uso')
+    assert regs[0][2].startswith('Cargó una solicitud: agente_test (Licencia Anual Ordinaria (LAO)')
+    assert 'antes agente_test (Licencia Anual Ordinaria (LAO)' in regs[1][2]
+    assert 'ahora agente_test (Licencia de Invierno (Feria)' in regs[1][2]
+    assert regs[2][2].startswith('Canceló su solicitud pendiente: agente_test')
+    assert _ips(app, 'uso') == ['192.168.9.50'] * 3
+
+
+def test_cambios_de_perfil_se_registran_sin_guardar_la_clave(app, client, agente_id):
+    login_como(client, agente_id, 'agente_test')
+    client.post('/mi-perfil', data={
+        'nombre_usuario': 'agente_nuevo', 'password_actual': 'agente_test',
+        'nueva_password': 'ClaveSuperSecreta9', 'confirmar_password': 'ClaveSuperSecreta9'})
+    detalle = _registros(app, tipo='uso')[0][2]
+    assert detalle == 'Actualizó su perfil (usuario "agente_test" → "agente_nuevo", contraseña)'
+    with app.app_context():
+        assert not any('ClaveSuperSecreta9' in r.detalle for r in RegistroActividad.query.all())
+
+
+def test_las_descargas_de_excel_quedan_registradas(app, client, admin_id, agente_id):
+    login_como(client, agente_id, 'agente_test')
+    client.get('/mi-historial/exportar')
+    login_como(client, admin_id, 'admin_test')
+    client.get('/admin/reporte/exportar')
+    detalles = [d for _, _, d in _registros(app, tipo='descarga')]
+    assert 'Descargó su historial de solicitudes (Excel)' in detalles
+    assert 'Descargó el Reporte de Agentes (Excel)' in detalles
+
+
+def test_editar_agente_muestra_los_valores_antes_y_despues(app, client, admin_id, agente_id):
+    login_como(client, admin_id, 'admin_test')
+    client.post(f'/admin/editar-agente/{agente_id}', data={
+        'nombre_completo': 'agente_test', 'usuario': 'agente_test', 'cupo_LAO': '20'})
+    detalle = _registros(app, tipo='agente')[0][2]
+    assert 'cupo Licencia Anual Ordinaria (LAO): 22 → 20' in detalle
+
+
+def test_los_plazos_registran_que_fecha_cambio(app, client, admin_id):
+    login_como(client, admin_id, 'admin_test')
+    client.post('/admin/limites/guardar', data={'limite_INVIERNO': '2026-09-30'})
+    client.post('/admin/limites/guardar', data={'limite_INVIERNO': '2026-10-31'})
+    detalles = [d for _, _, d in _registros(app, tipo='plazos')]
+    assert 'Licencia de Invierno (Feria): sin plazo → 30/09/2026' in detalles[0]
+    assert 'Licencia de Invierno (Feria): 30/09/2026 → 31/10/2026' in detalles[1]
+
+
+def test_la_pagina_muestra_y_filtra_por_ip(app, client, admin_id):
+    with app.app_context():
+        db.session.add_all([
+            RegistroActividad(id_actor=admin_id, actor='admin_test', tipo='uso', detalle='Hizo A', ip='192.168.9.50'),
+            RegistroActividad(id_actor=admin_id, actor='admin_test', tipo='uso', detalle='Hizo B', ip='10.1.1.8'),
+            RegistroActividad(id_actor=admin_id, actor='admin_test', tipo='uso', detalle='Hizo C', ip=None),
+        ])
+        db.session.commit()
+    login_como(client, admin_id, 'admin_test')
+
+    html = client.get('/admin/actividad').get_data(as_text=True)
+    assert '192.168.9.50' in html and '10.1.1.8' in html and 'Hizo C' in html
+
+    html = client.get('/admin/actividad?ip=192.168.9').get_data(as_text=True)
+    assert 'Hizo A' in html and 'Hizo B' not in html and 'Hizo C' not in html
+
+    html = client.get('/admin/actividad?ip=%25').get_data(as_text=True)  # '%' se toma literal, no como comodín
+    assert 'Hizo A' not in html

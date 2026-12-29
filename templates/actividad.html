@@ -13,8 +13,9 @@
 
 <main class="main-content">
     <p class="reporte-generado">
-        Bitácora de las acciones de los administradores, los ingresos al sistema y los intentos que el sistema rechazó.
-        Los registros no se pueden editar ni borrar desde el programa. Solo se muestran los hechos desde que se activó esta función.
+        Bitácora de lo que hicieron los administradores y los agentes, los ingresos al sistema, las descargas y los
+        intentos que el sistema rechazó, con la dirección IP desde donde se hizo cada cosa.
+        Los registros no se pueden editar ni borrar desde el programa. Los anteriores a la incorporación de la IP no la muestran.
     </p>
 
     <form method="GET" action="{{ url_for('registro_actividad') }}" class="actividad-filtros">
@@ -36,6 +37,10 @@
             </select>
         </div>
         <div class="form-group">
+            <label for="f-ip">Dirección IP</label>
+            <input type="text" id="f-ip" name="ip" value="{{ filtros.ip or '' }}" placeholder="ej: 192.168.9" style="width: 130px;">
+        </div>
+        <div class="form-group">
             <label for="f-tipo">Tipo de acción</label>
             <select id="f-tipo" name="tipo">
                 <option value="">Todas</option>
@@ -55,6 +60,7 @@
             <tr>
                 <th style="text-align: left;">Fecha y hora</th>
                 <th style="text-align: left;">Persona</th>
+                <th style="text-align: left;">IP</th>
                 <th style="text-align: left;">Tipo</th>
                 <th style="text-align: left;">Detalle</th>
             </tr>
@@ -64,11 +70,12 @@
             <tr>
                 <td class="actividad-fecha">{{ r.fecha.strftime('%d/%m/%Y %H:%M:%S') }}</td>
                 <td>{{ r.actor }}</td>
+                <td class="actividad-fecha">{{ r.ip or '—' }}</td>
                 <td><span class="act-badge act-{{ r.tipo }}">{{ tipos.get(r.tipo, r.tipo) }}</span></td>
                 <td>{{ r.detalle }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="4" style="text-align: center;">No hay registros con esos filtros.</td></tr>
+            <tr><td colspan="5" style="text-align: center;">No hay registros con esos filtros.</td></tr>
             {% endfor %}
         </tbody>
     </table>
@@ -76,10 +83,10 @@
     {% if total_paginas > 1 %}
     <div class="actividad-paginacion">
         <a class="header-btn {% if pagina <= 1 %}disabled{% endif %}"
-           href="{{ url_for('registro_actividad', pagina=pagina - 1, desde=filtros.desde, hasta=filtros.hasta, persona=filtros.persona, tipo=filtros.tipo) }}">← Anterior</a>
+           href="{{ url_for('registro_actividad', pagina=pagina - 1, desde=filtros.desde, hasta=filtros.hasta, persona=filtros.persona, tipo=filtros.tipo, ip=filtros.ip) }}">← Anterior</a>
         <span>Página {{ pagina }} de {{ total_paginas }}</span>
         <a class="header-btn {% if pagina >= total_paginas %}disabled{% endif %}"
-           href="{{ url_for('registro_actividad', pagina=pagina + 1, desde=filtros.desde, hasta=filtros.hasta, persona=filtros.persona, tipo=filtros.tipo) }}">Siguiente →</a>
+           href="{{ url_for('registro_actividad', pagina=pagina + 1, desde=filtros.desde, hasta=filtros.hasta, persona=filtros.persona, tipo=filtros.tipo, ip=filtros.ip) }}">Siguiente →</a>
     </div>
     {% endif %}
 </main>

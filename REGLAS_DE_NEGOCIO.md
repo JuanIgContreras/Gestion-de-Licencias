@@ -25,7 +25,7 @@ agente** desde el panel de administrador:
 | Categoría | Cupo provisorio por defecto | Disponibilidad |
 |---|---|---|
 | **LAO** (Licencia Anual Ordinaria) | 22 días | Todos los agentes |
-| **Invierno** (Feria) | 10 días | Todos los agentes |
+| **Invierno** (Feria) | 0 días (los asigna el admin, ver sección 10) | Todos los agentes |
 | **Compensatorios** | 0 días | Todos los agentes |
 | **Examen / Estudio** | 20 días | Solo los agentes que el administrador habilite explícitamente, uno por uno |
 
@@ -136,17 +136,32 @@ mensaje claro y la solicitud queda pendiente sin tocar nada.
 
 ## 10. Cierre de ejercicio (31/12)
 
-Es una acción manual del administrador (no ocurre sola). Al ejecutarla:
+Es una acción manual del administrador (no ocurre sola) y solo se permite **a partir del 31/12** del año
+que se cierra. Reglas:
 
-- Los saldos **usados y pendientes** de las 4 categorías, de todos los
-  agentes, se reinician a 0 — los días no gozados durante el año se pierden,
-  tal como corresponde a una licencia anual.
-- Los **cupos asignados** de cada agente no se modifican: siguen siendo el
-  valor configurado por el administrador.
-- Se **bloquea** si queda alguna solicitud pendiente sin resolver en
-  cualquier agente, para no perder la reserva de una solicitud todavía en
-  trámite. El administrador tiene que aprobar o rechazar todo lo pendiente
-  antes de poder cerrar el ejercicio.
+- **Todos los días no usados al 31/12 se pierden.**
+- **LAO y Examen/Estudio** se renuevan con el mismo cupo asignado de cada agente.
+- **Compensatorios** quedan en 0: el administrador asigna a cada agente lo que corresponda.
+- **Invierno** queda en 0 hasta que el administrador lo habilite (ver más abajo).
+- Se **bloquea** si queda alguna solicitud pendiente con fechas del año que se cierra.
+- Antes de modificar nada se genera el **reporte anual** (Excel con los saldos finales de cada agente,
+  las licencias del año y un resumen) y una copia permanente de la base. El reporte se descarga al
+  cerrar y queda disponible después en el panel de admin. Si no se puede generar, no se cierra.
+- Un ejercicio cerrado no se puede modificar: no se rectifican sus solicitudes ni se cargan licencias con
+  fechas de ese año. Conviene registrar todas las cargas de oficio antes de cerrar.
+
+### Días del año siguiente pedidos antes del cierre
+
+En diciembre se pueden pedir y aprobar fechas de enero. Esos días **no tocan el saldo del año en curso**:
+se controlan contra el cupo del año nuevo y se descuentan de él al cerrar. Una licencia que cruza el año se
+reparte: los días de diciembre cuentan en un año y los de enero en el otro. Como Invierno y Compensatorios
+arrancan en 0, no se pueden pedir para el año siguiente hasta que se asignen.
+
+### Habilitar Invierno
+
+El administrador indica la cantidad de días y **hasta qué fecha se pueden pedir**. La cantidad se asigna a
+todos los agentes activos (los casos particulares se ajustan desde "Editar" en cada agente). Pasada esa
+fecha, los días no pedidos se muestran en 0 al agente.
 
 ## 11. Notificaciones al agente
 
@@ -181,6 +196,24 @@ mismo criterio de privacidad, solo nombres.
   usuario.
 - Se registra la **fecha y hora de la última conexión** de cada agente,
   visible para el administrador en el Reporte de Agentes.
+
+## 14. Registro de actividad
+
+Los administradores cuentan con una página aparte (**Registro de Actividad**, desde el panel de admin) que
+anota, con fecha, hora, persona y **dirección IP** desde donde se hizo:
+
+- Las acciones de los administradores (aprobar, rechazar, devolver o eliminar solicitudes, carga de oficio,
+  altas, ediciones y bajas de agentes, feriados, veda, plazos, novedades y cierre de ejercicio). Las
+  ediciones indican qué valor había antes y cuál quedó (ej.: "cupo LAO: 22 → 20").
+- La actividad de los agentes: solicitudes cargadas, editadas o canceladas, y cambios en su perfil
+  (nunca se guarda ninguna contraseña, ni la vieja ni la nueva).
+- Los ingresos y cierres de sesión, incluidos los intentos fallidos.
+- Las descargas de reportes en Excel.
+- Los intentos que el sistema rechazó (fuera de plazo, sin saldo, día superpuesto, veda, etc.).
+
+Los registros solo se agregan: el programa no tiene ninguna opción para editarlos ni borrarlos, y se
+conservan aunque se elimine al agente. Se pueden filtrar por fecha, persona, IP y tipo de acción. Solo
+registra desde que se incorporó la función; lo anterior no se puede reconstruir.
 
 ---
 
