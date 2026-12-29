@@ -665,6 +665,111 @@ const ConfirmationManager = {
 };
 
 // =====================================================
+// ESTADO DE LA PÁGINA ENTRE RECARGAS
+// Cada carga de datos recarga la página: acá se recuerda qué sección y pestaña
+// estaban abiertas, la posición, y se reabre el modal de carga.
+// =====================================================
+const EstadoPagina = {
+    // Modales de "carga nueva": se reabren para poder seguir cargando.
+    MODALES: ['cargaOficioModal', 'addFeriadoModal', 'addVedaModal', 'createAgentModal', 'addNovedadModal'],
+
+    init() {
+        this.restaurar();
+        document.addEventListener('submit', (e) => {
+            if (!e.defaultPrevented) this.recordarModal(e.target);
+        });
+        window.addEventListener('pagehide', () => this.recordarVista());
+    },
+
+    clave(nombre) {
+        return `gestor:${nombre}:${window.location.pathname}`;
+    },
+
+    guardar(nombre, valor) {
+        try { sessionStorage.setItem(this.clave(nombre), JSON.stringify(valor)); } catch (e) { /* sin almacenamiento */ }
+    },
+
+    leer(nombre) {
+        try { return JSON.parse(sessionStorage.getItem(this.clave(nombre))); } catch (e) { return null; }
+    },
+
+    campos(form) {
+        return [...form.elements].filter(c => c.name && !['hidden', 'password', 'file', 'submit', 'button'].includes(c.type));
+    },
+
+    recordarModal(form) {
+        const modal = form.closest('.modal');
+        if (!modal || !this.MODALES.includes(modal.id)) return;
+        const valores = {};
+        this.campos(form).forEach(c => { valores[c.name] = c.type === 'checkbox' ? c.checked : c.value; });
+        this.guardar('modal', { id: modal.id, valores, anio: document.getElementById('feriadosAnio')?.value });
+    },
+
+    recordarVista() {
+        const secciones = [...document.querySelectorAll('.section-content')];
+        this.guardar('vista', {
+            abiertas: secciones.map((s, i) => (s.style.display === 'block' ? i : -1)).filter(i => i >= 0),
+            pestanas: [...document.querySelectorAll('.tab-button.active')].map(b => b.dataset.tab),
+            scroll: window.scrollY,
+        });
+    },
+
+    restaurar() {
+        const vista = this.leer('vista');
+        if (vista) {
+            const secciones = document.querySelectorAll('.section-content');
+            vista.abiertas.forEach(i => {
+                const contenido = secciones[i];
+                if (!contenido) return;
+                contenido.style.display = 'block';
+                contenido.previousElementSibling.querySelector('.toggle-btn')?.classList.add('is-open');
+            });
+            vista.pestanas.forEach(tab => document.querySelector(`.tab-button[data-tab="${tab}"]`)?.click());
+            requestAnimationFrame(() => window.scrollTo(0, vista.scroll));
+        }
+
+        const pendiente = this.leer('modal');
+        if (!pendiente) return;
+        try { sessionStorage.removeItem(this.clave('modal')); } catch (e) { /* sin almacenamiento */ }
+        this.reabrirModal(pendiente);
+    },
+
+    reabrirModal({ id, valores, anio }) {
+        const modal = document.getElementById(id);
+        const avisos = [...document.querySelectorAll('.flash-container [class*="alert-"]')];
+        if (!modal || !avisos.length) return;
+
+        const fallo = avisos.some(a => a.matches('.alert-danger, .alert-warning'))
+            && !avisos.some(a => a.matches('.alert-success'));
+        const form = modal.querySelector('form');
+        // Si el servidor rechazó la carga se conserva lo escrito; si se guardó, el formulario queda limpio.
+        if (fallo && form) {
+            this.campos(form).forEach(c => {
+                if (!(c.name in valores)) return;
+                if (c.type === 'checkbox') c.checked = valores[c.name];
+                else c.value = valores[c.name];
+            });
+        }
+
+        // Un rechazo no debe cambiar el año de feriados que se estaba mirando.
+        const selectorAnio = document.getElementById('feriadosAnio');
+        if (fallo && selectorAnio && anio !== undefined) {
+            selectorAnio.value = anio;
+            selectorAnio.dispatchEvent(new Event('change'));
+        }
+
+        const contenido = modal.querySelector('.modal-content');
+        avisos.forEach(a => {
+            const copia = document.createElement('div');
+            copia.className = `modal-aviso ${fallo ? 'modal-aviso-error' : 'modal-aviso-ok'}`;
+            copia.textContent = a.textContent.trim();
+            contenido.querySelector('h2')?.after(copia);
+        });
+        ModalManager.open(id);
+    },
+};
+
+// =====================================================
 // INICIALIZACIÓN PRINCIPAL
 // =====================================================
 document.addEventListener('DOMContentLoaded', () => {
@@ -686,6 +791,7 @@ document.addEventListener('DOMContentLoaded', () => {
     CalendarioManager.init();
     PreviewRequests.init();
 
+    EstadoPagina.init(); // último: necesita los demás módulos ya inicializados
 });
 
 document.addEventListener("DOMContentLoaded", () => {

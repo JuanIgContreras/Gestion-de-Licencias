@@ -750,3 +750,8 @@ h2 .badge-pendientes {
 .act-badge.act-ingreso { background: #e2e3e5; color: #41464b; }
 .actividad-paginacion { display: flex; justify-content: center; align-items: center; gap: 16px; margin: 20px 0; }
 .actividad-paginacion .disabled { opacity: 0.4; pointer-events: none; }
+
+/* Aviso del resultado dentro del modal que se reabre */
+.modal-aviso { padding: 10px 12px; border-radius: 6px; margin: 0 0 14px; font-size: 0.95em; }
+.modal-aviso-ok { background: #d4edda; color: #155724; }
+.modal-aviso-error { background: #f8d7da; color: #721c24; }
