@@ -126,10 +126,13 @@ def aplicar_cierre(anio: int, cerrado_por: str) -> int:
     lao = dias_habiles_enero(anio + 1)
     for agente in Agente.query.all():
         _obtener_o_crear_saldo(agente.id, 'LAO')
+    desactivados = {a.id for a in Agente.query.filter_by(esta_activo=False)}
     for saldo in SaldoLicencia.query.all():
         saldo.dias_usados = 0
         saldo.dias_pendientes = 0
-        if saldo.categoria == 'LAO':
+        if saldo.id_agente in desactivados:  # sin cupo en ninguna categoría
+            saldo.dias_asignados = 0
+        elif saldo.categoria == 'LAO':
             saldo.dias_asignados = lao  # las excepciones las define el admin después
         elif saldo.categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE:
             saldo.dias_asignados = 0

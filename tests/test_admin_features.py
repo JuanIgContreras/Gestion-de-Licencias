@@ -313,6 +313,22 @@ def test_cierre_de_ejercicio_resetea_usados_y_respeta_asignados(app, client, adm
     assert pendientes == 0
 
 
+def test_cierre_deja_en_cero_a_las_cuentas_desactivadas(app, client, admin_id, agente_id, crear_agente, monkeypatch):
+    anio = dt.date.today().year + 1
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: dt.date(anio, 12, 31))
+    baja = crear_agente('sin_goce', saldos={'LAO': 22, 'INVIERNO': 5, 'EXAMEN_ESTUDIO': 20})
+    with app.app_context():
+        app_mod.db.session.get(app_mod.Agente, baja).esta_activo = False
+        app_mod.db.session.commit()
+
+    login_como(client, admin_id, 'admin_test')
+    assert client.post('/admin/cerrar-ejercicio', data={}).status_code == 302
+
+    for categoria in ('LAO', 'INVIERNO', 'EXAMEN_ESTUDIO'):
+        assert _saldo(app, baja, categoria) == (0, 0, 0)
+    assert _saldo(app, agente_id, 'LAO')[0] > 0
+
+
 def test_cierre_de_ejercicio_se_bloquea_con_pendientes_abiertas(app, client, admin_id, agente_id, proximo_dia_habil, monkeypatch):
     anio = dt.date.today().year + 1  # ejercicio vigente en los tests
     monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: dt.date(anio, 12, 31))

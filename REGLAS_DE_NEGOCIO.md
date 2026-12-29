@@ -147,6 +147,8 @@ que se cierra. Reglas:
 - **Examen/Estudio** se renueva con el mismo cupo asignado de cada agente.
 - **Compensatorios** quedan en 0: el administrador asigna a cada agente lo que corresponda.
 - **Invierno** queda en 0 hasta que el administrador lo habilite (ver más abajo).
+- Las **cuentas desactivadas** (ej. licencia sin goce de haberes) quedan en 0 en todas las categorías.
+  Si el agente vuelve, el administrador le asigna lo que corresponda.
 - Se **bloquea** si queda alguna solicitud pendiente con fechas del año que se cierra.
 - Antes de modificar nada se genera el **reporte anual** (Excel con los saldos finales de cada agente,
   las licencias del año y un resumen) y una copia permanente de la base. El reporte se descarga al
