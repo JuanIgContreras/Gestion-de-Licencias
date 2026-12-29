@@ -277,6 +277,7 @@ const AgentManagement = {
                 document.getElementById('edit-nombre').value = data.nombre;
                 document.getElementById('edit-usuario').value = data.usuario;
                 document.getElementById('edit-cargo').value = data.cargo;
+                document.getElementById('edit-turno').value = data.turno;
                 document.getElementById('edit-situacion').value = data.situacion;
                 document.getElementById('edit-lao').value = data.cupoLao;
                 document.getElementById('edit-invierno').value = data.cupoInvierno;

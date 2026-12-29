@@ -24,6 +24,7 @@
         <thead>
             <tr>
                 <th style="text-align: left;">Agente</th>
+                <th>Turno</th>
                 <th>Última Conexión</th>
                 {% for codigo, meta in categorias.items() %}
                 <th>{{ meta.label }}</th>
@@ -34,6 +35,7 @@
             {% for fila in filas %}
             <tr>
                 <td style="text-align: left;">{{ fila.agente.nombre_completo }}</td>
+                <td>{{ fila.agente.turno or '—' }}</td>
                 <td>
                     {% if fila.agente.ultimo_login %}
                         {{ fila.agente.ultimo_login.strftime('%d/%m/%Y %H:%M') }}hs
@@ -53,7 +55,7 @@
                 {% endfor %}
             </tr>
             {% else %}
-            <tr><td colspan="{{ categorias|length + 2 }}">No hay agentes registrados.</td></tr>
+            <tr><td colspan="{{ categorias|length + 3 }}">No hay agentes registrados.</td></tr>
             {% endfor %}
         </tbody>
     </table>

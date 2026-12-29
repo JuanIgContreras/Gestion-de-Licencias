@@ -404,3 +404,16 @@ def test_el_orden_se_valida_y_es_solo_para_admins(app, client, admin_id, agente_
         assert client.post('/admin/panel/orden', json=malo).status_code == 400
     login_como(client, agente_id, 'agente_test')
     assert client.post('/admin/panel/orden', json={'orden': ['veda']}).status_code == 403
+
+
+def test_turno_se_guarda_y_se_muestra(app, client, admin_id, agente_id):
+    login_como(client, admin_id, 'admin_test')
+    datos = {'nombre_completo': 'PRUEBA, TURNO', 'usuario': 'agente_test', 'turno': 'Tarde'}
+    client.post(f'/admin/editar-agente/{agente_id}', data=datos)
+    with app.app_context():
+        assert app_mod.db.session.get(app_mod.Agente, agente_id).turno == 'Tarde'
+    assert 'Tarde' in client.get('/admin/reporte').get_data(as_text=True)
+
+    client.post(f'/admin/editar-agente/{agente_id}', data=dict(datos, turno='Noche'))
+    with app.app_context():
+        assert app_mod.db.session.get(app_mod.Agente, agente_id).turno is None

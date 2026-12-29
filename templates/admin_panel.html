@@ -50,6 +50,7 @@
                     <tr>
                         <th style="text-align: left;">Nombre Completo</th>
                         <th style="text-align: left;">Usuario</th>
+                        <th>Turno</th>
                         <th>Estado</th>
                         <th class="actions-cell-header" style="width: 220px;">Acciones</th>
                     </tr>
@@ -60,6 +61,7 @@
                     <tr id="agente-row-{{ agente.id }}" data-filter-row>
                         <td style="text-align: left;">{{ agente.nombre_completo }}</td>
                         <td style="text-align: left;">{{ agente.usuario }}</td>
+                        <td>{{ agente.turno or '—' }}</td>
                         <td>
                             {% if agente.esta_activo %}<span class="status-badge approved">Activo</span>{% else %}<span class="status-badge rejected">Inactivo</span>{% endif %}
                         </td>
@@ -69,6 +71,7 @@
                                     data-nombre="{{ agente.nombre_completo }}"
                                     data-usuario="{{ agente.usuario }}"
                                     data-cargo="{{ agente.cargo or '' }}"
+                                    data-turno="{{ agente.turno or '' }}"
                                     data-situacion="{{ agente.situacion or '' }}"
                                     data-cupo-lao="{{ saldos_ag.get('LAO').dias_asignados if saldos_ag.get('LAO') else 0 }}"
                                     data-cupo-invierno="{{ saldos_ag.get('INVIERNO').dias_asignados if saldos_ag.get('INVIERNO') else 0 }}"
@@ -89,7 +92,7 @@
                         </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="4">No hay agentes registrados.</td></tr>
+                    <tr><td colspan="5">No hay agentes registrados.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -429,6 +432,13 @@
                 <label for="create-clave">Contraseña</label>
                 <input type="password" id="create-clave" name="clave" placeholder="Se establecerá el usuario como clave temporal" disabled>
             </div>
+            <div class="form-group">
+                <label for="create-turno">Turno</label>
+                <select id="create-turno" name="turno">
+                    <option value="">Sin definir</option>
+                    {% for t in turnos %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                </select>
+            </div>
             <hr>
             <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
                 <div>
@@ -480,6 +490,13 @@
             <div class="form-group">
                 <label for="edit-usuario">Nombre de Usuario</label>
                 <input type="text" id="edit-usuario" name="usuario" required>
+            </div>
+            <div class="form-group">
+                <label for="edit-turno">Turno</label>
+                <select id="edit-turno" name="turno">
+                    <option value="">Sin definir</option>
+                    {% for t in turnos %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                </select>
             </div>
             <div class="form-group">
                 <label for="edit-cargo">Cargo (opcional)</label>

@@ -11,7 +11,7 @@ import click
 from extensions import db, bcrypt, csrf
 from models import (
     CATEGORIAS, CATEGORIAS_LIMITE_DE_GOCE, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
-    Solicitud, Novedad, RegistroActividad, Ejercicio, Guardia, GuardiaPublicada, SECCIONES_PANEL,
+    Solicitud, Novedad, RegistroActividad, Ejercicio, Guardia, GuardiaPublicada, SECCIONES_PANEL, TURNOS,
 )
 import cierre
 import guardias
@@ -158,6 +158,8 @@ def migrar_esquema():
                 conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN situacion VARCHAR(100)')
             if 'cargo' not in cols_agente:
                 conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN cargo VARCHAR(100)')
+            if 'turno' not in cols_agente:
+                conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN turno VARCHAR(10)')
             if 'ultimo_login' not in cols_agente:
                 conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN ultimo_login DATETIME')
             if 'fecha_fin' not in cols_solicitud:
@@ -841,6 +843,7 @@ def exportar_reporte_saldos():
         registro = {
             'Agente': agente.nombre_completo,
             'Usuario': agente.usuario,
+            'Turno': agente.turno or '',
             'Estado': 'Activo' if agente.esta_activo else 'Inactivo',
             'Última Conexión': agente.ultimo_login.strftime('%d/%m/%Y %H:%M') if agente.ultimo_login else 'Nunca',
         }
@@ -1310,6 +1313,11 @@ def _anio_de_guardias():
 
 
 @app.context_processor
+def turnos_disponibles():
+    return {'turnos': TURNOS}
+
+
+@app.context_processor
 def datos_del_menu():
     """Lo que necesita el menú lateral en cualquier pantalla con sesión."""
     agente = db.session.get(Agente, session['id_agente']) if session.get('id_agente') else None
@@ -1656,6 +1664,7 @@ def crear_agente():
             clave_hash=clave_hash,
             es_admin=es_admin,
             examen_estudio_habilitado=examen_estudio_habilitado,
+            turno=request.form.get('turno') if request.form.get('turno') in TURNOS else None,
         )
         db.session.add(nuevo_agente)
         db.session.flush()  # necesitamos nuevo_agente.id para los saldos
@@ -1811,6 +1820,12 @@ def editar_agente(id_agente):
             if cargo != agente_a_editar.cargo:
                 cambios.append(f'cargo "{agente_a_editar.cargo or ""}" → "{cargo or ""}"')
                 agente_a_editar.cargo = cargo
+
+        if 'turno' in request.form:
+            turno = request.form.get('turno') if request.form.get('turno') in TURNOS else None
+            if turno != agente_a_editar.turno:
+                cambios.append(f'turno "{agente_a_editar.turno or ""}" → "{turno or ""}"')
+                agente_a_editar.turno = turno
 
         if 'situacion' in request.form:
             situacion = request.form.get('situacion', '').strip()[:100] or None

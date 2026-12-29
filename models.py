@@ -18,6 +18,9 @@ CATEGORIAS = {
 }
 
 
+TURNOS = ('Mañana', 'Tarde')
+
+
 class Agente(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     usuario = db.Column(db.String(80), unique=True, nullable=False)
@@ -30,6 +33,7 @@ class Agente(db.Model):
     examen_estudio_habilitado = db.Column(db.Boolean, default=False, nullable=False)
     ultimo_login = db.Column(db.DateTime, nullable=True)
     cargo = db.Column(db.String(100), nullable=True)  # ej. "Jefa de Personal"
+    turno = db.Column(db.String(10), nullable=True)  # uno de TURNOS
     # Ej. "Licencia por maternidad": queda fuera de las guardias y de las vacaciones.
     situacion = db.Column(db.String(100), nullable=True)
     # Orden en que este administrador ve las secciones del panel (claves separadas por coma).

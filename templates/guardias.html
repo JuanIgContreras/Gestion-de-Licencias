@@ -112,6 +112,7 @@
                 <div class="gd-datos">
                     <div class="gd-n">{{ p.nombre }}</div>
                     {% if p.cargo %}<div class="gd-cargo">{{ p.cargo }}</div>{% endif %}
+                    {% if p.turno %}<div class="gd-m">Turno {{ p.turno|lower }}</div>{% endif %}
                     {% if not p.completa %}<div class="gd-m">Días {{ p.texto_dias }}</div>{% endif %}
                 </div>
                 {% if es_admin %}

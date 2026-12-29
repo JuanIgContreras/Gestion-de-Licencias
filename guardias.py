@@ -105,6 +105,7 @@ def tablero(anio: int) -> dict:
             'nombre': nombre_legible(agente.nombre_completo),
             'iniciales': iniciales(agente.nombre_completo),
             'cargo': agente.cargo,
+            'turno': agente.turno,
             'situacion': agente.situacion,
             'guardia': trabaja,
             'dias_guardia': len(trabaja),
