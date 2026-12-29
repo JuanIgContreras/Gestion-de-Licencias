@@ -5,12 +5,20 @@
 {% block content %}
 <header>
     <h1>Panel de Administrador</h1>
-    <div>
-        <a href="{{ url_for('dashboard') }}" class="header-btn">Volver al Dashboard</a>
-        <a href="#" id="openCalendarioBtn" class="header-btn">📅 Calendario</a>
-        <a href="{{ url_for('reporte_saldos') }}" class="header-btn">📊 Reporte de Agentes</a>
-        <a href="{{ url_for('registro_actividad') }}" class="header-btn">📋 Registro de Actividad</a>
-        <a href="{{ url_for('logout') }}" class="header-btn logout">Cerrar Sesión</a>
+    <div class="dropdown-container">
+        <button type="button" id="userMenuBtn" class="header-btn user-menu-btn" aria-haspopup="true" aria-expanded="false">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+            <span>Menú</span>
+        </button>
+        <div id="userMenuDropdown" class="dropdown-menu">
+            <a href="{{ url_for('dashboard') }}" class="dropdown-item">🏠 Volver al Dashboard</a>
+            <a href="#" id="openCalendarioBtn" class="dropdown-item">📅 Calendario</a>
+            <a href="{{ url_for('reporte_saldos') }}" class="dropdown-item">📊 Reporte de Agentes</a>
+            <a href="{{ url_for('ver_guardias') }}" class="dropdown-item">🗓️ Guardias de enero</a>
+            <a href="{{ url_for('registro_actividad') }}" class="dropdown-item">📋 Registro de Actividad</a>
+            <div class="dropdown-divider"></div>
+            <a href="{{ url_for('logout') }}" class="dropdown-item logout">Cerrar Sesión</a>
+        </div>
     </div>
 </header>
 
@@ -27,8 +35,16 @@
         {% endwith %}
     </div>
 
+    <div id="ordenBarra" class="orden-barra" data-orden="{{ orden_panel }}">
+        <span class="orden-ayuda">Arrastrá las secciones o usá las flechas.</span>
+        <button type="button" class="orden-btn orden-en-edicion" id="ordenRestablecer">Orden original</button>
+        <button type="button" class="orden-btn orden-en-edicion" id="ordenCancelar">Cancelar</button>
+        <button type="button" class="orden-btn orden-guardar orden-en-edicion" id="ordenGuardar">Guardar orden</button>
+        <button type="button" class="orden-btn" id="ordenEditar">✏️ Ordenar secciones</button>
+    </div>
+
     <!-- SECCIÓN: GESTIÓN DE AGENTES -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="agentes">
         <div class="section-header">
             <h2>Gestión de Agentes</h2>
             <button class="toggle-btn">
@@ -63,6 +79,8 @@
                                     data-id="{{ agente.id }}"
                                     data-nombre="{{ agente.nombre_completo }}"
                                     data-usuario="{{ agente.usuario }}"
+                                    data-cargo="{{ agente.cargo or '' }}"
+                                    data-situacion="{{ agente.situacion or '' }}"
                                     data-cupo-lao="{{ saldos_ag.get('LAO').dias_asignados if saldos_ag.get('LAO') else 0 }}"
                                     data-cupo-invierno="{{ saldos_ag.get('INVIERNO').dias_asignados if saldos_ag.get('INVIERNO') else 0 }}"
                                     data-cupo-compensatorio="{{ saldos_ag.get('COMPENSATORIO').dias_asignados if saldos_ag.get('COMPENSATORIO') else 0 }}"
@@ -90,7 +108,7 @@
     </div>
 
     <!-- SECCIÓN: GESTIÓN DE LICENCIAS -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="licencias">
         <div class="section-header">
           <h2> Gestión de Licencias {% if total_licencias_pendientes > 0 %} <span class="badge-pendientes">{{ total_licencias_pendientes }}</span> {% endif %}</h2>
 
@@ -102,7 +120,7 @@
             <div style="display:flex; gap:10px; margin-bottom: 20px; flex-wrap: wrap;">
                 <button id="openCargaOficioModalBtn" class="submit-btn" style="width: auto; background-color: #007bff;">+ Carga de Oficio</button>
                 <button id="openInviernoModalBtn" class="submit-btn" style="width: auto; background-color: #17a2b8;">Habilitar Invierno</button>
-                <button id="openCerrarEjercicioBtn" data-ejercicio="{{ ejercicio }}" class="submit-btn" style="width: auto; background-color: #6c757d;">Cerrar Ejercicio {{ ejercicio }}</button>
+                <button id="openCerrarEjercicioBtn" data-ejercicio="{{ ejercicio }}" data-lao="{{ lao_del_proximo }}" class="submit-btn" style="width: auto; background-color: #6c757d;">Cerrar Ejercicio {{ ejercicio }}</button>
             </div>
 
             {% if reportes_anuales %}
@@ -237,7 +255,7 @@
     </div>
 
     <!-- SECCIÓN: FERIADOS Y ASUETOS -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="feriados">
         <div class="section-header">
             <h2>Feriados y Asuetos</h2>
             <button class="toggle-btn">
@@ -291,7 +309,7 @@
     </div>
 
     <!-- SECCIÓN: PERÍODOS DE VEDA -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="veda">
         <div class="section-header">
             <h2>Períodos de Veda Administrativa</h2>
             <button class="toggle-btn">
@@ -332,7 +350,7 @@
     </div>
 
     <!-- SECCIÓN: PLAZOS DE VIGENCIA POR CATEGORÍA -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="plazos">
         <div class="section-header">
             <h2>Plazos de Vigencia por Categoría</h2>
             <button class="toggle-btn">
@@ -341,7 +359,8 @@
         </div>
         <div class="section-content">
             <p style="color:#6c757d; margin-top:0;">
-                Pasado el plazo, los agentes ya no pueden solicitar (ni editar hacia) esa categoría y sus días
+                En <strong>{{ categorias.LAO.label }}</strong> la fecha es hasta cuándo se pueden <strong>tomar</strong> los días;
+                en las demás, hasta cuándo se pueden pedir. Pasado el plazo, los días
                 disponibles se muestran en 0 — sin borrar nada. Para una prórroga, alcanza con mover la fecha.
                 Dejá el campo vacío para que la categoría no tenga vencimiento. Vos seguís pudiendo cargar de
                 oficio en cualquier categoría aunque esté vencida.
@@ -363,7 +382,7 @@
     </div>
 
     <!-- SECCIÓN: GESTIÓN DE NOVEDADES -->
-    <div class="section-panel">
+    <div class="section-panel" data-seccion="novedades">
         <div class="section-header">
             <h2>Gestión de Novedades</h2>
              <button class="toggle-btn">
@@ -425,7 +444,7 @@
             <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
                 <div>
                     <label for="create-lao">Cupo {{ categorias.LAO.label }}</label>
-                    <input type="number" id="create-lao" name="cupo_LAO" value="{{ categorias.LAO.cupo_default }}" required>
+                    <input type="number" id="create-lao" name="cupo_LAO" value="{{ lao_del_anio }}" required>
                 </div>
                 <div>
                     <label for="create-invierno">Cupo {{ categorias.INVIERNO.label }}</label>
@@ -472,6 +491,15 @@
             <div class="form-group">
                 <label for="edit-usuario">Nombre de Usuario</label>
                 <input type="text" id="edit-usuario" name="usuario" required>
+            </div>
+            <div class="form-group">
+                <label for="edit-cargo">Cargo (opcional)</label>
+                <input type="text" id="edit-cargo" name="cargo" maxlength="100" placeholder="Ej: Jefa de Personal">
+            </div>
+            <div class="form-group">
+                <label for="edit-situacion">Situación especial (dejar vacío si no tiene)</label>
+                <input type="text" id="edit-situacion" name="situacion" maxlength="100" placeholder="Ej: Licencia por maternidad">
+                <small style="color:#6c757d;">Mientras tenga algo escrito, no entra en guardias ni se le cargan vacaciones de enero.</small>
             </div>
             <hr>
             <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">

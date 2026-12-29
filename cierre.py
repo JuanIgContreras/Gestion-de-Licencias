@@ -1,7 +1,8 @@
 """Cierre de ejercicio: reporte anual, copia permanente de la base y reinicio de
 saldos para el año nuevo.
 
-Reglas: al 31/12 se pierden todos los días no usados; LAO y Examen/Estudio se
+Reglas: LAO pasa a los días hábiles de enero del año nuevo, a tomar hasta el 30/06.
+Al 31/12 se pierden todos los días no usados; LAO y Examen/Estudio se
 renuevan con el mismo cupo; Invierno y Compensatorios quedan en 0 hasta que el
 admin los asigne; los días ya pedidos para el año nuevo se descuentan de él.
 """
@@ -18,7 +19,7 @@ from models import (
     SaldoLicencia, Solicitud,
 )
 from motor_licencias import (
-    cargar_feriados, dias_proximo_ejercicio, dias_vigentes, _obtener_o_crear_saldo,
+    cargar_feriados, dias_habiles_enero, dias_proximo_ejercicio, dias_vigentes, _obtener_o_crear_saldo,
 )
 
 
@@ -122,17 +123,24 @@ def guardar_archivos_de_cierre(anio: int, carpeta: str, db_path: str) -> str:
 def aplicar_cierre(anio: int, cerrado_por: str) -> int:
     """Reinicia los saldos para el año siguiente a `anio` (sin hacer commit).
     Devuelve cuántos días ya pedidos para el año nuevo se le descontaron."""
+    lao = dias_habiles_enero(anio + 1)
+    for agente in Agente.query.all():
+        _obtener_o_crear_saldo(agente.id, 'LAO')
     for saldo in SaldoLicencia.query.all():
         saldo.dias_usados = 0
         saldo.dias_pendientes = 0
-        if saldo.categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE:
+        if saldo.categoria == 'LAO':
+            saldo.dias_asignados = lao  # las excepciones las define el admin después
+        elif saldo.categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE:
             saldo.dias_asignados = 0
 
     # Invierno: el admin define de nuevo días y plazo. El resto de los plazos
     # solo se borran si ya vencieron con el año que se cierra.
     for limite in LimiteCategoria.query.all():
-        if limite.categoria == 'INVIERNO' or limite.fecha_limite <= date(anio, 12, 31):
+        if limite.categoria in ('INVIERNO', 'LAO') or limite.fecha_limite <= date(anio, 12, 31):
             db.session.delete(limite)
+    db.session.flush()
+    db.session.add(LimiteCategoria(categoria='LAO', fecha_limite=date(anio + 1, 6, 30)))
 
     ejercicio = db.session.get(Ejercicio, anio)
     if not ejercicio:

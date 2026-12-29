@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+
+{% block title %}Guardias de enero {{ anio }}{% endblock %}
+
+{% block content %}
+<header class="no-imprimir">
+    <h1>Guardias de enero {{ anio }}</h1>
+    <div>
+        <a href="{{ url_for('panel_admin') if es_admin else url_for('dashboard') }}" class="header-btn">Volver</a>
+        {% if es_admin or publicada %}<button type="button" class="header-btn" onclick="window.print()">🖨️ Imprimir</button>{% endif %}
+        <a href="{{ url_for('logout') }}" class="header-btn logout">Cerrar Sesión</a>
+    </div>
+</header>
+
+<main class="main-content gd">
+    <div class="flash-container">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="alert-{{ category }} top-alert">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+    </div>
+    <h2 class="reporte-titulo-impresion">Guardias de enero {{ anio }}</h2>
+
+    {% if not es_admin and not publicada %}
+    <div class="gd-caja"><p>Todavía no se publicaron las guardias de enero {{ anio }}.</p></div>
+    {% else %}
+
+    {% if es_admin %}
+    <div class="gd-barra no-imprimir">
+        <span class="gd-estado {{ 'ok' if publicada else '' }}">
+            {{ 'Publicado: los agentes lo ven' if publicada else 'Borrador: los agentes todavía no lo ven' }}
+        </span>
+        <span class="gd-sub">{{ datos.de_guardia }} de guardia · {{ datos.sin_guardia|length }} de vacaciones todo el mes ·{% if datos.otra_situacion %} {{ datos.otra_situacion|length }} en otra licencia ·{% endif %} LAO se toma hasta el {{ limite.strftime('%d/%m/%Y') }}</span>
+        <form method="POST" action="{{ url_for('publicar_guardias', anio=anio) }}" class="confirmar-form"
+              data-mensaje="{{ 'Los agentes dejarán de ver las guardias.' if publicada else 'Todos los agentes van a ver este tablero.' }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="header-btn">{{ 'Ocultar a los agentes' if publicada else 'Publicar' }}</button>
+        </form>
+        <a class="submit-btn gd-btn" href="{{ url_for('ver_guardias', anio=anio, previa=1) }}#previa">Cargar LAO…</a>
+    </div>
+    {% endif %}
+
+    {% if yo %}
+    <div class="gd-mia">
+        <div>
+            {% if yo.situacion %}
+                <div class="gd-grande">{{ yo.situacion }}</div>
+            {% elif yo.guardia %}
+                <div class="gd-chico">Tu guardia</div>
+                <div class="gd-grande">{{ yo.texto_guardia }} de enero</div>
+                {% if yo.texto_lao %}<div class="gd-chico">De vacaciones: {{ yo.texto_lao }} de enero</div>{% endif %}
+            {% else %}
+                <div class="gd-grande">Estás de vacaciones todo enero</div>
+            {% endif %}
+        </div>
+        {% if not yo.situacion %}
+        <div style="text-align:right;">
+            <div class="gd-chico">Te quedan para usar hasta el {{ limite.strftime('%d/%m') }}</div>
+            <div class="gd-nro">{{ yo.quedan }} día{{ 's' if yo.quedan != 1 else '' }}</div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if es_admin and previa is not none %}
+    <div class="gd-caja no-imprimir" id="previa">
+        <h3>Vista previa de la carga de LAO</h3>
+        {% if not cerrado %}
+            <p class="gd-aviso">Primero cerrá el ejercicio {{ anio - 1 }}: el cupo de LAO {{ anio }} y las excepciones se definen después del cierre.</p>
+        {% endif %}
+        <table class="requests-table">
+            <thead><tr><th style="text-align:left;">Agente</th><th style="text-align:left;">Se carga como LAO (enero)</th><th>Días</th><th>Le quedan</th><th style="text-align:left;">Observaciones</th></tr></thead>
+            <tbody>
+                {% for f in previa %}
+                <tr>
+                    <td style="text-align:left;">{{ f.nombre }}</td>
+                    <td style="text-align:left;">{{ f.texto or '—' }}</td>
+                    <td>{{ f.dias }}</td>
+                    <td>{{ f.quedan }}</td>
+                    <td style="text-align:left;">{% if f.problema %}<span class="gd-aviso">No se carga. {{ f.problema }}</span>{% else %}{{ f.aviso }}{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="gd-barra">
+            <span class="gd-sub">Si ya habías cargado la LAO desde acá, se reemplaza por esta.</span>
+            <a href="{{ url_for('ver_guardias', anio=anio) }}" class="header-btn">Cancelar</a>
+            {% if cerrado %}
+            <form method="POST" action="{{ url_for('cargar_lao_guardias', anio=anio) }}" class="confirmar-form"
+                  data-mensaje="Se cargarán las vacaciones de enero como licencias aprobadas.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="submit-btn gd-btn">Confirmar y cargar</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="gd-tablero">
+        {% for col in datos.columnas %}
+        <div class="gd-col gd-c{{ loop.index0 % 4 }}">
+            <div class="gd-cab">
+                <div>
+                    <div class="gd-t">Semana {{ col.numero }}</div>
+                    <div class="gd-f">{{ col.dias[0].day }} al {{ col.dias[-1].day }} de enero</div>
+                </div>
+                <div class="gd-num">{{ col.agentes|length }}</div>
+            </div>
+            {% for p in col.agentes %}
+            <div class="gd-p {{ 'jefe' if p.cargo else '' }} {{ 'yo' if yo and p.id == yo.id else '' }}">
+                <div class="gd-av">{{ p.iniciales }}</div>
+                <div class="gd-datos">
+                    <div class="gd-n">{{ p.nombre }}</div>
+                    {% if p.cargo %}<div class="gd-cargo">{{ p.cargo }}</div>{% endif %}
+                    {% if not p.completa %}<div class="gd-m">Días {{ p.texto_dias }}</div>{% endif %}
+                </div>
+                {% if es_admin %}
+                <form method="POST" action="{{ url_for('quitar_guardia', anio=anio) }}" class="no-imprimir">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="id_agente" value="{{ p.id }}">
+                    <input type="hidden" name="semana" value="{{ col.numero }}">
+                    <button type="submit" class="gd-x" title="Quitar de esta semana" aria-label="Quitar a {{ p.nombre }} de la semana {{ col.numero }}">&times;</button>
+                </form>
+                {% endif %}
+            </div>
+            {% endfor %}
+            {% if es_admin %}
+            <button type="button" class="gd-add no-imprimir" data-modal="guardiaModal{{ col.numero }}">+ Agregar</button>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="gd-caja">
+        <h3>De vacaciones todo enero</h3>
+        <div class="gd-chips">
+            {% for p in datos.sin_guardia %}
+            <div class="gd-chip"><span>{{ p.iniciales }}</span>{{ p.nombre }}</div>
+            {% else %}
+            <span class="gd-sub">Nadie.</span>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if datos.otra_situacion %}
+    <div class="gd-caja">
+        <h3>En otra licencia</h3>
+        <div class="gd-chips">
+            {% for p in datos.otra_situacion %}
+            <div class="gd-chip"><span>{{ p.iniciales }}</span>{{ p.nombre }}{% if es_admin %} · {{ p.situacion }}{% endif %}</div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+</main>
+
+{% if es_admin %}
+{% for col in datos.columnas %}
+<div id="guardiaModal{{ col.numero }}" class="modal">
+    <div class="modal-content">
+        <span class="close-btn" data-cerrar="guardiaModal{{ col.numero }}">&times;</span>
+        <h2>Semana {{ col.numero }}: {{ col.dias[0].day }} al {{ col.dias[-1].day }} de enero</h2>
+        <form method="POST" action="{{ url_for('agregar_guardia', anio=anio) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+                <label for="gd-agente-{{ col.numero }}">Agente</label>
+                <select id="gd-agente-{{ col.numero }}" name="id_agente" required>
+                    <option value="" disabled selected>Seleccione un agente</option>
+                    {% for f in datos.fichas.values() if not f.situacion %}
+                    <option value="{{ f.id }}">{{ f.nombre }}{% if f.dias_guardia %} ({{ f.dias_guardia }} día(s)){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group gd-dias">
+                {% for d in col.dias %}
+                <label><input type="checkbox" name="dias" value="{{ d.isoformat() }}" checked> {{ ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][d.weekday()] }} {{ d.day }}</label>
+                {% endfor %}
+            </div>
+            <button type="submit" class="submit-btn">Agregar a la guardia</button>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -10,9 +10,10 @@ import pytest
 
 import app as app_mod
 import cierre
+import motor_licencias as motor
 from conftest import login_como
 from extensions import db
-from models import Agente, Ejercicio, LimiteCategoria, SaldoLicencia, Solicitud
+from models import Agente, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia, Solicitud
 
 VIGENTE = dt.date.today().year + 1
 SIGUIENTE = VIGENTE + 1
@@ -28,6 +29,12 @@ def lunes_de_enero():
     while fecha.weekday() != 0:
         fecha += dt.timedelta(days=1)
     return fecha
+
+
+def lao_nueva(app):
+    """Cupo de LAO del año siguiente: días hábiles de enero."""
+    with app.app_context():
+        return motor.dias_habiles_enero(SIGUIENTE)
 
 
 def _saldo(app, id_agente, categoria):
@@ -98,7 +105,7 @@ def test_cierre_renueva_lao_y_estudio_y_deja_invierno_y_compensatorios_en_cero(
     r = _cerrar(client, admin_id)
     assert r.status_code == 302 and f'reporte_anual={VIGENTE}' in r.location
 
-    assert _saldo(app, ag, 'LAO') == (22, 0, 0)
+    assert _saldo(app, ag, 'LAO') == (lao_nueva(app), 0, 0)
     assert _saldo(app, ag, 'EXAMEN_ESTUDIO') == (20, 0, 0)
     assert _saldo(app, ag, 'INVIERNO') == (0, 0, 0)
     assert _saldo(app, ag, 'COMPENSATORIO') == (0, 0, 0)
@@ -165,7 +172,7 @@ def test_dias_de_enero_no_tocan_el_saldo_actual_y_se_descuentan_al_cerrar(
     assert _saldo(app, agente_id, 'LAO') == (22, 0, 0)
 
     _cerrar(client, admin_id)
-    assert _saldo(app, agente_id, 'LAO') == (22, 5, 0)
+    assert _saldo(app, agente_id, 'LAO') == (lao_nueva(app), 5, 0)
     assert _ultima(app, agente_id)[2] == 0
 
 
@@ -187,21 +194,22 @@ def test_licencia_que_cruza_el_anio_se_reparte(app, client, admin_id, agente_id,
     assert _saldo(app, agente_id, 'LAO') == (22, en_diciembre, 0)
 
     _cerrar(client, admin_id)
-    assert _saldo(app, agente_id, 'LAO') == (22, en_enero, 0)
+    assert _saldo(app, agente_id, 'LAO') == (lao_nueva(app), en_enero, 0)
 
 
-def test_sin_saldo_este_anio_igual_puede_pedir_enero_pero_no_mas_que_el_cupo_nuevo(
+def test_sin_saldo_este_anio_igual_puede_pedir_enero_pero_no_mas_que_los_habiles_de_enero(
         app, client, crear_agente):
     ag = crear_agente('corto', saldos={'LAO': 3})
     _poner_saldo(app, ag, 'LAO', dias_usados=3)
+    cupo = lao_nueva(app)
     lunes = lunes_de_enero()
 
-    _pedir(client, ag, 'LAO', lunes, lunes + dt.timedelta(days=1))  # 2 de 3
-    assert _ultima(app, ag)[1:3] == (2, 2)
+    _pedir(client, ag, 'LAO', lunes, lunes + dt.timedelta(days=4))  # 5 días: entran aunque hoy tenga 0
+    assert _ultima(app, ag)[1:3] == (5, 5)
 
-    r = _pedir(client, ag, 'LAO', lunes + dt.timedelta(days=2), lunes + dt.timedelta(days=3))  # 2 más: no entran
-    assert f'No hay suficientes días de Licencia Anual Ordinaria (LAO) para {SIGUIENTE}. Disponibles: 1.' \
-        in r.get_data(as_text=True)
+    fin_largo = lunes + dt.timedelta(days=60)  # muchos más de los hábiles de enero
+    r = _pedir(client, ag, 'LAO', lunes + dt.timedelta(days=7), fin_largo)
+    assert f'para {SIGUIENTE}. Disponibles: {cupo - 5}.' in r.get_data(as_text=True)
     with app.app_context():
         assert Solicitud.query.filter_by(id_agente=ag).count() == 1
 
@@ -231,7 +239,7 @@ def test_pendientes_de_enero_no_bloquean_el_cierre_y_pasan_como_pendientes(
     _pedir(client, agente_id, 'LAO', lunes_de_enero())
     _cerrar(client, admin_id)
     assert _vigente(app) == SIGUIENTE
-    assert _saldo(app, agente_id, 'LAO') == (22, 0, 1)
+    assert _saldo(app, agente_id, 'LAO') == (lao_nueva(app), 0, 1)
 
 
 def test_editar_una_solicitud_de_enero_a_este_anio_mueve_la_reserva(app, client, agente_id, proximo_dia_habil):
@@ -286,7 +294,7 @@ def test_no_se_modifica_ni_se_carga_en_un_ejercicio_cerrado(
         'fecha_fin': (lunes + dt.timedelta(days=1)).isoformat(), 'constancia_aviso': 'tarde',
     }, follow_redirects=True)
     assert 'ya está cerrado' in r.get_data(as_text=True)
-    assert _saldo(app, agente_id, 'LAO') == (22, 2, 0)
+    assert _saldo(app, agente_id, 'LAO') == (lao_nueva(app), 2, 0)
 
 
 # --- HABILITAR INVIERNO ---
@@ -328,3 +336,59 @@ def test_un_agente_no_puede_cerrar_habilitar_ni_bajar_reportes(app, client, agen
     assert 'No tienes permiso' in r.get_data(as_text=True)
     assert _vigente(app) == VIGENTE
     assert _saldo(app, agente_id, 'INVIERNO')[0] == 10
+
+
+# --- CUPO DE LAO = DÍAS HÁBILES DE ENERO ---
+
+def test_el_cierre_deja_lao_en_los_dias_habiles_de_enero_para_todos_y_fija_el_30_de_junio(
+        app, client, admin_id, crear_agente, es_31_de_diciembre):
+    con_menos = crear_agente('menos', saldos={'LAO': 19})
+    sin_nada = crear_agente('nuevo', saldos={'LAO': 0})
+    with app.app_context():
+        db.session.add(Feriado(fecha=dt.date(SIGUIENTE, 1, 1), descripcion='Año nuevo'))
+        db.session.add(Feriado(fecha=lunes_de_enero(), descripcion='Asueto'))
+        db.session.commit()
+    esperado = lao_nueva(app)
+
+    _cerrar(client, admin_id)
+
+    assert _saldo(app, con_menos, 'LAO')[0] == esperado
+    assert _saldo(app, sin_nada, 'LAO')[0] == esperado
+    with app.app_context():
+        assert LimiteCategoria.query.filter_by(categoria='LAO').first().fecha_limite == dt.date(SIGUIENTE, 6, 30)
+
+
+def test_lao_se_tiene_que_tomar_antes_del_30_de_junio(app, client, agente_id):
+    with app.app_context():
+        db.session.add(LimiteCategoria(categoria='LAO', fecha_limite=dt.date(VIGENTE, 6, 30)))
+        db.session.commit()
+    despues = dt.date(VIGENTE, 7, 1)
+    while despues.weekday() >= 5:
+        despues += dt.timedelta(days=1)
+
+    r = _pedir(client, agente_id, 'LAO', despues)
+    assert f'se puede tomar hasta el 30/06/{VIGENTE}' in r.get_data(as_text=True)
+    assert _ultima(app, agente_id) is None
+    _pedir(client, agente_id, 'LAO', lunes_de_enero())  # enero del año siguiente no lo alcanza
+    assert _ultima(app, agente_id) is not None
+
+
+@pytest.mark.parametrize('accion', ['agregar', 'eliminar'])
+def test_un_asueto_en_enero_cambia_el_cupo_de_lao_de_todos(
+        app, client, admin_id, agente_id, crear_agente, es_31_de_diciembre, accion):
+    otro = crear_agente('otro')
+    _cerrar(client, admin_id)
+    _poner_saldo(app, otro, 'LAO', dias_asignados=10)  # excepción definida por el admin
+    antes = _saldo(app, agente_id, 'LAO')[0]
+    fecha = lunes_de_enero()
+
+    client.post('/admin/feriados/agregar', data={'fecha': fecha.isoformat(), 'descripcion': 'Asueto', 'tipo': 'Asueto'})
+    assert _saldo(app, agente_id, 'LAO')[0] == antes - 1
+    assert _saldo(app, otro, 'LAO')[0] == 9
+
+    if accion == 'eliminar':
+        with app.app_context():
+            feriado_id = Feriado.query.filter_by(fecha=fecha).first().id
+        client.post(f'/admin/feriados/eliminar/{feriado_id}')
+        assert _saldo(app, agente_id, 'LAO')[0] == antes
+        assert _saldo(app, otro, 'LAO')[0] == 10

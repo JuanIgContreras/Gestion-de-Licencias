@@ -11,7 +11,7 @@ import bleach
 
 from extensions import db
 from models import (
-    CATEGORIAS, CATEGORIAS_SIN_CUPO_AL_CIERRE, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia,
+    CATEGORIAS, CATEGORIAS_LIMITE_DE_GOCE, CATEGORIAS_SIN_CUPO_AL_CIERRE, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia,
     Solicitud,
 )
 
@@ -107,6 +107,44 @@ def dias_vigentes(solicitud) -> int:
     return max(0, solicitud.dias_solicitados - (solicitud.dias_proximo or 0))
 
 
+def dias_habiles_enero(anio: int, feriados=None) -> int:
+    """El cupo anual de LAO es la cantidad de días hábiles de enero de ese año."""
+    if feriados is None:
+        feriados = cargar_feriados()
+    return contar_dias_habiles(date(anio, 1, 1), date(anio, 1, 31), feriados)
+
+
+def fuera_del_plazo_de_goce(categoria: str, fecha_inicio: date, fecha_fin: date):
+    """Si la categoría se tiene que tomar antes de una fecha y el pedido se pasa,
+    devuelve esa fecha. Pedidos para años posteriores al del límite no cuentan."""
+    if categoria not in CATEGORIAS_LIMITE_DE_GOCE:
+        return None
+    limite = _limite_categoria(categoria)
+    if limite and fecha_inicio.year <= limite.year and fecha_fin > limite:
+        return limite
+    return None
+
+
+def bloquea_pedido(categoria: str) -> bool:
+    """Categorías cuyo plazo para PEDIR ya venció."""
+    return categoria not in CATEGORIAS_LIMITE_DE_GOCE and _categoria_vencida(categoria)
+
+
+def ajustar_lao_por_feriados(dias_antes: int) -> int:
+    """Si un feriado cargado, movido o borrado cambió los días hábiles de enero del
+    ejercicio en curso, el cupo de LAO de todos cambia en la misma cantidad (así
+    se conservan las excepciones). Devuelve la diferencia aplicada."""
+    anio = ejercicio_vigente()
+    # Solo si el cupo vigente se asignó con un cierre (antes se cargaba a mano).
+    if not esta_en_ejercicio_cerrado(date(anio - 1, 12, 31)):
+        return 0
+    diferencia = dias_habiles_enero(anio) - dias_antes
+    if diferencia:
+        for saldo in SaldoLicencia.query.filter(SaldoLicencia.categoria == 'LAO', SaldoLicencia.dias_asignados > 0):
+            saldo.dias_asignados = max(0, saldo.dias_asignados + diferencia)
+    return diferencia
+
+
 def error_cupo_proximo(id_agente: int, categoria: str, dias: int, excluir_id=None):
     """Controla que los días pedidos para el año siguiente entren en el cupo que
     el agente va a tener ese año. Devuelve el mensaje de error o None."""
@@ -125,7 +163,11 @@ def error_cupo_proximo(id_agente: int, categoria: str, dias: int, excluir_id=Non
     )
     if excluir_id is not None:
         consulta = consulta.filter(Solicitud.id != excluir_id)
-    disponibles = max(0, (saldo.dias_asignados if saldo else 0) - consulta.scalar())
+    if categoria == 'LAO':
+        cupo = dias_habiles_enero(anio)
+    else:
+        cupo = saldo.dias_asignados if saldo else 0
+    disponibles = max(0, cupo - consulta.scalar())
     if dias > disponibles:
         return f'No hay suficientes días de {etiqueta} para {anio}. Disponibles: {disponibles}.'
     return None
@@ -276,6 +318,11 @@ def _crear_solicitud(agente, categoria, fecha_inicio, fecha_fin, comentario,
     if choque:
         existente, inicio, fin = choque
         return None, mensaje_superposicion(agente, existente, inicio, fin, es_oficio)
+
+    limite = None if es_oficio else fuera_del_plazo_de_goce(categoria, fecha_inicio, fecha_fin)
+    if limite:
+        return None, (f'{CATEGORIAS[categoria]["label"]} se puede tomar hasta el '
+                      f'{limite.strftime("%d/%m/%Y")}.')
 
     proximos = dias_proximo_ejercicio(fecha_inicio, fecha_fin, feriados)
     vigentes = dias_habiles - proximos

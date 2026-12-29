@@ -100,15 +100,25 @@ const UserMenu = {
 
         if (!menuBtn || !dropdown) return;
 
+        const abrir = (abierto) => {
+            dropdown.classList.toggle('show', abierto);
+            menuBtn.setAttribute('aria-expanded', abierto);
+        };
+
         menuBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            dropdown.classList.toggle('show');
+            abrir(!dropdown.classList.contains('show'));
         });
 
+        // Se cierra al elegir una opción, al hacer clic afuera o con Escape.
+        dropdown.addEventListener('click', (e) => {
+            if (e.target.closest('.dropdown-item')) abrir(false);
+        });
         window.addEventListener('click', (e) => {
-            if (!menuBtn.contains(e.target) && !dropdown.contains(e.target)) {
-                dropdown.classList.remove('show');
-            }
+            if (!menuBtn.contains(e.target) && !dropdown.contains(e.target)) abrir(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') abrir(false);
         });
     }
 };
@@ -219,6 +229,7 @@ const AccordionManager = {
     init() {
         document.querySelectorAll('.section-header').forEach(header => {
             header.addEventListener('click', () => {
+                if (header.closest('.ordenando')) return;
                 const content = header.nextElementSibling;
                 const toggleBtn = header.querySelector('.toggle-btn');
 
@@ -265,6 +276,8 @@ const AgentManagement = {
                 form.action = `/admin/editar-agente/${data.id}`;
                 document.getElementById('edit-nombre').value = data.nombre;
                 document.getElementById('edit-usuario').value = data.usuario;
+                document.getElementById('edit-cargo').value = data.cargo;
+                document.getElementById('edit-situacion').value = data.situacion;
                 document.getElementById('edit-lao').value = data.cupoLao;
                 document.getElementById('edit-invierno').value = data.cupoInvierno;
                 document.getElementById('edit-comp').value = data.cupoCompensatorio;
@@ -470,7 +483,8 @@ const CierreEjercicioManagement = {
             Swal.fire({
                 title: `Cerrar Ejercicio ${anio}`,
                 html: `Todos los días <strong>no usados</strong> de ${anio} se pierden.<br><br>` +
-                    `LAO y Examen/Estudio se renuevan con el mismo cupo. Invierno y Compensatorios quedan en 0 hasta que los asignes.<br><br>` +
+                    `LAO queda en <strong>${btn.dataset.lao} días</strong> para todos (los días hábiles de enero ${anio + 1}), a tomar hasta el 30/06/${anio + 1}. ` +
+                    `Examen/Estudio se renueva. Invierno y Compensatorios quedan en 0 hasta que los asignes.<br><br>` +
                     `Antes de modificar nada se genera y descarga el <strong>reporte anual</strong>.<br><br>` +
                     `Esta acción no se puede deshacer. ¿Confirmar?`,
                 icon: 'warning',
@@ -624,8 +638,18 @@ const ConfirmationManager = {
                 this.handleDeleteAgent(e);
             } else if (e.target.classList.contains('delete-solicitud-form')) {
                 this.handleDeleteSolicitud(e);
+            } else if (e.target.classList.contains('confirmar-form')) {
+                this.handleConfirmar(e);
             }
         });
+    },
+
+    handleConfirmar(e) {
+        e.preventDefault();
+        const form = e.target;
+        Swal.fire({ title: '¿Confirmar?', text: form.dataset.mensaje, icon: 'question', showCancelButton: true,
+                    confirmButtonText: 'Sí', cancelButtonText: 'Cancelar' })
+            .then(r => { if (r.isConfirmed) form.submit(); });
     },
 
     handleDeleteSolicitud(e) {
@@ -665,6 +689,118 @@ const ConfirmationManager = {
 };
 
 // =====================================================
+// GUARDIAS DE ENERO
+// =====================================================
+const GuardiasManagement = {
+    init() {
+        document.querySelectorAll('.gd-add').forEach(btn => {
+            btn.addEventListener('click', () => ModalManager.open(btn.dataset.modal));
+        });
+        document.querySelectorAll('[data-cerrar]').forEach(x => {
+            x.addEventListener('click', () => ModalManager.close(x.dataset.cerrar));
+        });
+    }
+};
+
+// =====================================================
+// ORDEN DE LAS SECCIONES DEL PANEL
+// =====================================================
+const OrdenPanel = {
+    init() {
+        this.barra = document.getElementById('ordenBarra');
+        if (!this.barra) return;
+        this.main = this.barra.closest('main');
+        this.original = this.claves();
+        this.aplicar(this.barra.dataset.orden.split(',').filter(Boolean));
+
+        document.getElementById('ordenEditar').addEventListener('click', () => this.editar());
+        document.getElementById('ordenCancelar').addEventListener('click', () => this.terminar(this.anterior));
+        document.getElementById('ordenRestablecer').addEventListener('click', () => this.aplicar(this.original));
+        document.getElementById('ordenGuardar').addEventListener('click', () => this.guardar());
+    },
+
+    secciones() {
+        return [...this.main.querySelectorAll(':scope > .section-panel')];
+    },
+
+    claves() {
+        return this.secciones().map(s => s.dataset.seccion);
+    },
+
+    aplicar(orden) {
+        const porClave = Object.fromEntries(this.secciones().map(s => [s.dataset.seccion, s]));
+        orden.filter(c => porClave[c]).forEach(c => this.main.appendChild(porClave[c]));
+    },
+
+    editar() {
+        this.anterior = this.claves();
+        this.main.classList.add('ordenando');
+        this.secciones().forEach(seccion => {
+            seccion.querySelector('.section-content').style.display = 'none';
+            seccion.querySelector('.toggle-btn').classList.remove('is-open');
+            seccion.draggable = true;
+            seccion.ondragstart = (e) => { this.arrastrada = seccion; e.dataTransfer.effectAllowed = 'move'; };
+            seccion.ondragover = (e) => {
+                e.preventDefault();
+                if (!this.arrastrada || this.arrastrada === seccion) return;
+                const caja = seccion.getBoundingClientRect();
+                const despues = e.clientY > caja.top + caja.height / 2;
+                this.main.insertBefore(this.arrastrada, despues ? seccion.nextSibling : seccion);
+            };
+            seccion.ondragend = () => { this.arrastrada = null; };
+
+            const flechas = document.createElement('div');
+            flechas.className = 'orden-flechas';
+            [['▲', 'Subir', -1], ['▼', 'Bajar', 1]].forEach(([icono, texto, paso]) => {
+                const boton = document.createElement('button');
+                boton.type = 'button';
+                boton.textContent = icono;
+                boton.setAttribute('aria-label', `${texto} ${seccion.querySelector('h2').textContent.trim()}`);
+                boton.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.mover(seccion, paso);
+                    boton.focus();
+                });
+                flechas.appendChild(boton);
+            });
+            seccion.querySelector('.section-header').appendChild(flechas);
+        });
+    },
+
+    mover(seccion, paso) {
+        const lista = this.secciones();
+        const otra = lista[lista.indexOf(seccion) + paso];
+        if (otra) this.main.insertBefore(seccion, paso < 0 ? otra : otra.nextSibling);
+    },
+
+    terminar(orden) {
+        if (orden) this.aplicar(orden);
+        this.main.classList.remove('ordenando');
+        this.secciones().forEach(seccion => {
+            seccion.draggable = false;
+            seccion.ondragstart = seccion.ondragover = seccion.ondragend = null;
+            seccion.querySelector('.orden-flechas')?.remove();
+        });
+    },
+
+    async guardar() {
+        const actual = this.claves();
+        const esOriginal = actual.join() === this.original.join();
+        try {
+            const respuesta = await fetch('/admin/panel/orden', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: JSON.stringify({ orden: esOriginal ? [] : actual }),
+            });
+            if (!respuesta.ok) throw new Error();
+            this.terminar();
+        } catch (e) {
+            Swal.fire({ title: 'No se pudo guardar el orden', text: 'Probá de nuevo.', icon: 'error' });
+        }
+    },
+};
+
+// =====================================================
 // ESTADO DE LA PÁGINA ENTRE RECARGAS
 // Cada carga de datos recarga la página: acá se recuerda qué sección y pestaña
 // estaban abiertas, la posición, y se reabre el modal de carga.
@@ -697,11 +833,15 @@ const EstadoPagina = {
         return [...form.elements].filter(c => c.name && !['hidden', 'password', 'file', 'submit', 'button'].includes(c.type));
     },
 
+    nombreCampo(c) {
+        return c.type === 'checkbox' ? `${c.name}:${c.value}` : c.name;
+    },
+
     recordarModal(form) {
         const modal = form.closest('.modal');
-        if (!modal || !this.MODALES.includes(modal.id)) return;
+        if (!modal || !(this.MODALES.includes(modal.id) || modal.id.startsWith('guardiaModal'))) return;
         const valores = {};
-        this.campos(form).forEach(c => { valores[c.name] = c.type === 'checkbox' ? c.checked : c.value; });
+        this.campos(form).forEach(c => { valores[this.nombreCampo(c)] = c.type === 'checkbox' ? c.checked : c.value; });
         this.guardar('modal', { id: modal.id, valores, anio: document.getElementById('feriadosAnio')?.value });
     },
 
@@ -745,9 +885,10 @@ const EstadoPagina = {
         // Si el servidor rechazó la carga se conserva lo escrito; si se guardó, el formulario queda limpio.
         if (fallo && form) {
             this.campos(form).forEach(c => {
-                if (!(c.name in valores)) return;
-                if (c.type === 'checkbox') c.checked = valores[c.name];
-                else c.value = valores[c.name];
+                const nombre = this.nombreCampo(c);
+                if (!(nombre in valores)) return;
+                if (c.type === 'checkbox') c.checked = valores[nombre];
+                else c.value = valores[nombre];
             });
         }
 
@@ -790,6 +931,9 @@ document.addEventListener('DOMContentLoaded', () => {
     ConfirmationManager.init();
     CalendarioManager.init();
     PreviewRequests.init();
+
+    GuardiasManagement.init();
+    OrdenPanel.init(); // antes de EstadoPagina: este recuerda las secciones por posición
 
     EstadoPagina.init(); // último: necesita los demás módulos ya inicializados
 });

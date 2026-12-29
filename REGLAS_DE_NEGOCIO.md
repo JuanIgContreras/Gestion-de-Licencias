@@ -140,7 +140,11 @@ Es una acción manual del administrador (no ocurre sola) y solo se permite **a p
 que se cierra. Reglas:
 
 - **Todos los días no usados al 31/12 se pierden.**
-- **LAO y Examen/Estudio** se renuevan con el mismo cupo asignado de cada agente.
+- **LAO** pasa a ser, para todos, la cantidad de **días hábiles de enero** del año nuevo (ej. 20 en 2027).
+  Las excepciones (agentes con menos días) las define el administrador después del cierre. Se puede
+  **tomar** hasta el 30/06 (el admin puede prorrogar la fecha en Plazos de Vigencia). Si en enero se carga o
+  quita un feriado, el cupo de LAO de todos cambia en la misma cantidad.
+- **Examen/Estudio** se renueva con el mismo cupo asignado de cada agente.
 - **Compensatorios** quedan en 0: el administrador asigna a cada agente lo que corresponda.
 - **Invierno** queda en 0 hasta que el administrador lo habilite (ver más abajo).
 - Se **bloquea** si queda alguna solicitud pendiente con fechas del año que se cierra.
@@ -214,6 +218,19 @@ anota, con fecha, hora, persona y **dirección IP** desde donde se hizo:
 Los registros solo se agregan: el programa no tiene ninguna opción para editarlos ni borrarlos, y se
 conservan aunque se elimine al agente. Se pueden filtrar por fecha, persona, IP y tipo de acción. Solo
 registra desde que se incorporó la función; lo anterior no se puede reconstruir.
+
+## 15. Guardias de enero
+
+En enero se toman las vacaciones (LAO) y se cubren guardias semanales. El cupo de LAO de cada año es la
+cantidad de días hábiles de enero, así que los días trabajados en la guardia son los que le quedan al agente
+para tomar después (hasta el 30/06, con posibilidad de prórroga).
+
+- El admin arma las guardias por semana (se pueden marcar días sueltos). El máximo habitual son 5 días;
+  superarlo genera un aviso, no un bloqueo.
+- Los agentes ven el tablero recién cuando el admin lo **publica**, sin los saldos de los demás.
+- **Cargar LAO** crea, para cada agente activo, las vacaciones de todos los días hábiles de enero que no
+  trabaja. Requiere haber cerrado el ejercicio anterior. Si se repite, reemplaza lo cargado antes. No repite
+  días ya cubiertos por otra solicitud, y saltea (avisando) a quien no le alcanza el cupo.
 
 ---
 

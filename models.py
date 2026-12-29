@@ -29,6 +29,11 @@ class Agente(db.Model):
     # el admin tiene que habilitarla agente por agente.
     examen_estudio_habilitado = db.Column(db.Boolean, default=False, nullable=False)
     ultimo_login = db.Column(db.DateTime, nullable=True)
+    cargo = db.Column(db.String(100), nullable=True)  # ej. "Jefa de Personal"
+    # Ej. "Licencia por maternidad": queda fuera de las guardias y de las vacaciones.
+    situacion = db.Column(db.String(100), nullable=True)
+    # Orden en que este administrador ve las secciones del panel (claves separadas por coma).
+    orden_panel = db.Column(db.String(200), nullable=True)
     solicitudes = db.relationship('Solicitud', backref='agente', lazy=True, cascade="all, delete-orphan")
 
     def __repr__(self):
@@ -37,6 +42,9 @@ class Agente(db.Model):
 
 # Al cerrar el ejercicio estas categorías quedan en 0 hasta que el admin las asigne.
 CATEGORIAS_SIN_CUPO_AL_CIERRE = ('INVIERNO', 'COMPENSATORIO')
+# En estas categorías la fecha límite es hasta cuándo se pueden TOMAR los días
+# (en el resto es hasta cuándo se pueden pedir).
+CATEGORIAS_LIMITE_DE_GOCE = ('LAO',)
 
 
 class Ejercicio(db.Model):
@@ -44,6 +52,9 @@ class Ejercicio(db.Model):
     anio = db.Column(db.Integer, primary_key=True)
     cerrado_en = db.Column(db.DateTime, nullable=True)
     cerrado_por = db.Column(db.String(200), nullable=True)
+
+
+SECCIONES_PANEL = ('agentes', 'licencias', 'feriados', 'veda', 'plazos', 'novedades')
 
 
 class SaldoLicencia(db.Model):
@@ -152,6 +163,7 @@ TIPOS_ACTIVIDAD = {
     'ingreso': 'Ingresos al sistema',
     'uso': 'Actividad de los agentes',
     'descarga': 'Descargas de reportes',
+    'guardia': 'Guardias de enero',
     'rechazo': 'Intentos rechazados',
 }
 
@@ -171,3 +183,16 @@ class RegistroActividad(db.Model):
 
     def __repr__(self):
         return f'<RegistroActividad {self.id} {self.tipo}>'
+
+
+class Guardia(db.Model):
+    """Un día de enero que un agente trabaja."""
+    id_agente = db.Column(db.Integer, db.ForeignKey('agente.id', ondelete='CASCADE'), primary_key=True)
+    fecha = db.Column(db.Date, primary_key=True)
+    agente = db.relationship('Agente', backref=db.backref('guardias', cascade='all, delete-orphan'))
+
+
+class GuardiaPublicada(db.Model):
+    """Los agentes ven las guardias de un año recién cuando el admin las publica."""
+    anio = db.Column(db.Integer, primary_key=True)
+    publicada_en = db.Column(db.DateTime, nullable=False, default=datetime.now)

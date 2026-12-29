@@ -5,6 +5,7 @@ import datetime as dt
 
 import app as app_mod
 from conftest import login_como
+import motor_licencias as motor
 from extensions import db
 from models import Feriado, LimiteCategoria, PeriodoVeda, SaldoLicencia, Solicitud
 
@@ -306,7 +307,8 @@ def test_cierre_de_ejercicio_resetea_usados_y_respeta_asignados(app, client, adm
     assert r.status_code == 302
 
     asignados, usados, pendientes = _saldo(app, agente_id, 'LAO')
-    assert asignados == 22  # el cupo no se toca
+    with app.app_context():
+        assert asignados == motor.dias_habiles_enero(anio + 1)  # LAO = hábiles de enero
     assert usados == 0
     assert pendientes == 0
 
@@ -361,3 +363,28 @@ def test_al_agregar_o_eliminar_un_feriado_el_panel_queda_en_su_anio(app, client,
         feriado_id = Feriado.query.filter_by(fecha=fecha).first().id
     r = client.post(f'/admin/feriados/eliminar/{feriado_id}')
     assert r.location.endswith(f'anio_feriados={fecha.year}')
+
+
+# --- ORDEN DE LAS SECCIONES DEL PANEL ---
+
+def test_cada_admin_guarda_su_propio_orden_de_secciones(app, client, admin_id, crear_agente):
+    otro = crear_agente('otro_admin', es_admin=True)
+    login_como(client, admin_id, 'admin_test')
+    r = client.post('/admin/panel/orden', json={'orden': ['novedades', 'agentes']})
+    assert r.get_json() == {'success': True}
+    assert 'data-orden="novedades,agentes"' in client.get('/admin').get_data(as_text=True)
+
+    login_como(client, otro, 'otro_admin')
+    assert 'data-orden=""' in client.get('/admin').get_data(as_text=True)
+
+    login_como(client, admin_id, 'admin_test')
+    client.post('/admin/panel/orden', json={'orden': []})  # volver al original
+    assert 'data-orden=""' in client.get('/admin').get_data(as_text=True)
+
+
+def test_el_orden_se_valida_y_es_solo_para_admins(app, client, admin_id, agente_id):
+    login_como(client, admin_id, 'admin_test')
+    for malo in ({'orden': ['inventada']}, {'orden': ['veda', 'veda']}, {'orden': 'veda'}, ['veda']):
+        assert client.post('/admin/panel/orden', json=malo).status_code == 400
+    login_como(client, agente_id, 'agente_test')
+    assert client.post('/admin/panel/orden', json={'orden': ['veda']}).status_code == 403

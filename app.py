@@ -10,10 +10,11 @@ import click
 
 from extensions import db, bcrypt, csrf
 from models import (
-    CATEGORIAS, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
-    Solicitud, Novedad, RegistroActividad, Ejercicio,
+    CATEGORIAS, CATEGORIAS_LIMITE_DE_GOCE, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
+    Solicitud, Novedad, RegistroActividad, Ejercicio, Guardia, GuardiaPublicada, SECCIONES_PANEL,
 )
 import cierre
+import guardias
 from motor_licencias import (
     CUTOFF_HORA, cargar_feriados, contar_dias_habiles, fecha_fin_para_n_dias_habiles,
     calcular_cutoff, recalcular_por_nuevo_feriado, _obtener_o_crear_saldo,
@@ -21,6 +22,7 @@ from motor_licencias import (
     buscar_superposicion, mensaje_superposicion,
     fecha_de_hoy, ejercicio_vigente, esta_en_ejercicio_cerrado, dias_proximo_ejercicio,
     dias_vigentes, error_cupo_proximo,
+    dias_habiles_enero, fuera_del_plazo_de_goce, bloquea_pedido, ajustar_lao_por_feriados,
     _sanitizar_mensaje,
 )
 
@@ -150,6 +152,12 @@ def migrar_esquema():
                 conn.exec_driver_sql(
                     'ALTER TABLE agente ADD COLUMN examen_estudio_habilitado BOOLEAN DEFAULT 0'
                 )
+            if 'orden_panel' not in cols_agente:
+                conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN orden_panel VARCHAR(200)')
+            if 'situacion' not in cols_agente:
+                conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN situacion VARCHAR(100)')
+            if 'cargo' not in cols_agente:
+                conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN cargo VARCHAR(100)')
             if 'ultimo_login' not in cols_agente:
                 conn.exec_driver_sql('ALTER TABLE agente ADD COLUMN ultimo_login DATETIME')
             if 'fecha_fin' not in cols_solicitud:
@@ -375,6 +383,7 @@ def dashboard():
             'disponibles': disponibles,
             'pedidos_proximo': pedidos_proximo.get(codigo, 0),
             'anio_proximo': anio_proximo,
+            'tomar_hasta': fecha_limite if codigo in CATEGORIAS_LIMITE_DE_GOCE and not vencida else None,
         })
 
     lista_novedades = Novedad.query.order_by(Novedad.fecha_publicacion.desc()).all()
@@ -385,15 +394,18 @@ def dashboard():
     categorias_agente = {
         codigo: meta for codigo, meta in CATEGORIAS.items()
         if (codigo != 'EXAMEN_ESTUDIO' or agente_actual.examen_estudio_habilitado)
-        and not _categoria_vencida(codigo)
+        and not bloquea_pedido(codigo)
     }
 
     proximos_feriados = Feriado.query.filter(
         Feriado.fecha >= date.today()
     ).order_by(Feriado.fecha).limit(3).all()
 
+    anio_guardias = _anio_de_guardias()
     return render_template(
         'dashboard.html',
+        anio_guardias=anio_guardias,
+        guardias_publicadas=db.session.get(GuardiaPublicada, anio_guardias) is not None,
         agente=agente_actual,
         solicitudes=lista_solicitudes,
         conteos=conteos,
@@ -424,7 +436,7 @@ def nueva_solicitud():
         flash('Faltan datos en el formulario.', 'danger')
         return redirect(url_for('dashboard'))
 
-    if categoria in CATEGORIAS and _categoria_vencida(categoria):
+    if categoria in CATEGORIAS and bloquea_pedido(categoria):
         fecha_limite = _limite_categoria(categoria)
         _registrar_rechazo('Plazo de la categoría vencido', categoria)
         flash(
@@ -497,7 +509,7 @@ def editar_solicitud_modal():
     fecha_fin_str = request.form.get('fecha_fin')
     comentario = request.form.get('comentario_agente', '')
 
-    if categoria_nueva in CATEGORIAS and _categoria_vencida(categoria_nueva):
+    if categoria_nueva in CATEGORIAS and bloquea_pedido(categoria_nueva):
         fecha_limite = _limite_categoria(categoria_nueva)
         _registrar_rechazo('Edición rechazada: plazo de la categoría vencido', categoria_nueva)
         flash(
@@ -570,6 +582,15 @@ def editar_solicitud_modal():
         db.session.rollback()
         flash(f'El ejercicio {fecha_inicio.year} ya está cerrado: no se pueden cargar licencias con esas fechas.',
               'danger')
+        return redirect(url_for('dashboard'))
+
+    limite = fuera_del_plazo_de_goce(categoria_nueva, fecha_inicio, fecha_fin)
+    if limite:
+        db.session.rollback()
+        msg = (f'{CATEGORIAS[categoria_nueva]["label"]} se puede tomar hasta el '
+               f'{limite.strftime("%d/%m/%Y")}.')
+        _registrar_rechazo(f'Edición rechazada ("{msg}")', categoria_nueva, fecha_inicio, fecha_fin)
+        flash(msg, 'danger')
         return redirect(url_for('dashboard'))
 
     proximos = dias_proximo_ejercicio(fecha_inicio, fecha_fin, feriados)
@@ -730,6 +751,9 @@ def panel_admin():
     return render_template(
         'admin_panel.html',
         ejercicio=ejercicio_vigente(),
+        orden_panel=admin_actual.orden_panel or '',
+        lao_del_anio=dias_habiles_enero(ejercicio_vigente()),
+        lao_del_proximo=dias_habiles_enero(ejercicio_vigente() + 1),
         anio_feriados=anio_feriados,
         anios_feriados=anios_feriados,
         reportes_anuales=reportes_anuales,
@@ -972,6 +996,8 @@ def agregar_feriado():
         flash('Acción no autorizada.', 'danger')
         return redirect(url_for('login'))
 
+    enero_antes = dias_habiles_enero(ejercicio_vigente())
+
     fecha_str = request.form.get('fecha')
     descripcion = request.form.get('descripcion')
     tipo = request.form.get('tipo', 'Nacional')
@@ -1003,6 +1029,7 @@ def agregar_feriado():
     else:
         flash('Feriado agregado correctamente.', 'success')
 
+    _ajustar_lao(enero_antes)
     return redirect(url_for('panel_admin', anio_feriados=fecha.year))
 
 
@@ -1011,6 +1038,8 @@ def editar_feriado(id_feriado):
     if 'id_agente' not in session or not Agente.query.get(session['id_agente']).es_admin:
         flash('Acción no autorizada.', 'danger')
         return redirect(url_for('login'))
+
+    enero_antes = dias_habiles_enero(ejercicio_vigente())
 
     feriado = Feriado.query.get_or_404(id_feriado)
 
@@ -1063,6 +1092,7 @@ def editar_feriado(id_feriado):
     else:
         flash('Feriado actualizado correctamente.', 'success')
 
+    _ajustar_lao(enero_antes)
     return redirect(url_for('panel_admin', anio_feriados=fecha.year))
 
 
@@ -1071,6 +1101,8 @@ def importar_feriados():
     if 'id_agente' not in session or not Agente.query.get(session['id_agente']).es_admin:
         flash('Acción no autorizada.', 'danger')
         return redirect(url_for('login'))
+
+    enero_antes = dias_habiles_enero(ejercicio_vigente())
 
     archivo = request.files.get('archivo')
     if not archivo or archivo.filename == '':
@@ -1127,6 +1159,7 @@ def importar_feriados():
         f'(ya existían o datos inválidos). {total_recalculadas} solicitud(es) recalculada(s).',
         'success'
     )
+    _ajustar_lao(enero_antes)
     return redirect(url_for('panel_admin', anio_feriados=max(fechas_nuevas).year if fechas_nuevas else None))
 
 
@@ -1141,9 +1174,11 @@ def eliminar_feriado(id_feriado):
         'calendario', f'Eliminó el feriado {feriado.fecha.strftime("%d/%m/%Y")} ({feriado.descripcion})'
     )
     anio = feriado.fecha.year
+    enero_antes = dias_habiles_enero(ejercicio_vigente())
     db.session.delete(feriado)
     db.session.commit()
     flash('Feriado eliminado.', 'success')
+    _ajustar_lao(enero_antes)
     return redirect(url_for('panel_admin', anio_feriados=anio))
 
 
@@ -1253,6 +1288,182 @@ def guardar_limites():
     return redirect(url_for('panel_admin'))
 
 
+def _ajustar_lao(dias_enero_antes):
+    diferencia = ajustar_lao_por_feriados(dias_enero_antes)
+    if diferencia:
+        anio = ejercicio_vigente()
+        registrar_actividad(
+            'calendario',
+            f'El cambio de feriados dejó enero {anio} con {dias_habiles_enero(anio)} días hábiles: '
+            f'el cupo de LAO cambió en {diferencia:+d} para todos'
+        )
+        db.session.commit()
+        flash(f'El cupo de LAO de todos los agentes cambió en {diferencia:+d} día(s).', 'info')
+
+
+def _anio_de_guardias():
+    hoy = fecha_de_hoy()
+    return hoy.year + 1 if hoy.month >= 7 else hoy.year
+
+
+def _es_admin():
+    agente = db.session.get(Agente, session.get('id_agente') or 0)
+    return bool(agente and agente.es_admin)
+
+
+def _solo_admin():
+    if _es_admin():
+        return None
+    flash('No tienes permiso para acceder a esta página.', 'danger')
+    return redirect(url_for('dashboard' if 'id_agente' in session else 'login'))
+
+
+@app.route('/guardias')
+def ver_guardias():
+    if 'id_agente' not in session:
+        flash('Debes iniciar sesión para ver las guardias.', 'warning')
+        return redirect(url_for('login'))
+
+    es_admin = _es_admin()
+    anio = request.args.get('anio', type=int) or _anio_de_guardias()
+    if not 2000 <= anio <= 2100:
+        anio = _anio_de_guardias()
+    publicada = db.session.get(GuardiaPublicada, anio) is not None
+    datos = guardias.tablero(anio)
+    previa = guardias.planificar(anio) if es_admin and request.args.get('previa') else None
+    html = render_template(
+        'guardias.html',
+        anio=anio, es_admin=es_admin, publicada=publicada, datos=datos,
+        yo=datos['fichas'].get(session['id_agente']) if (publicada or es_admin) else None,
+        limite=guardias.limite_de_goce(anio), previa=previa,
+        cerrado=ejercicio_vigente() == anio,
+    )
+    db.session.rollback()  # mirar el tablero no guarda nada
+    return html
+
+
+@app.route('/admin/guardias/<int:anio>/agregar', methods=['POST'])
+def agregar_guardia(anio):
+    rechazo = _solo_admin()
+    if rechazo:
+        return rechazo
+
+    agente = db.session.get(Agente, request.form.get('id_agente', type=int) or 0)
+    habiles = set(guardias.dias_habiles(anio))
+    fechas = sorted({f for f in (_fecha_o_none(t) for t in request.form.getlist('dias')) if f in habiles})
+    if not agente or not fechas:
+        flash('Elegí un agente y al menos un día hábil de enero.', 'danger')
+        return redirect(url_for('ver_guardias', anio=anio))
+    if agente.situacion:
+        flash(f'{guardias.nombre_legible(agente.nombre_completo)} figura con "{agente.situacion}": '
+              f'no se le puede asignar guardia.', 'danger')
+        return redirect(url_for('ver_guardias', anio=anio))
+
+    nuevas = [f for f in fechas if not db.session.get(Guardia, (agente.id, f))]
+    for fecha in nuevas:
+        db.session.add(Guardia(id_agente=agente.id, fecha=fecha))
+    if nuevas:
+        registrar_actividad(
+            'guardia',
+            f'Agregó a {agente.nombre_completo} a la guardia de enero {anio}: '
+            f'día(s) {", ".join(str(f.day) for f in nuevas)}'
+        )
+    db.session.commit()
+    total = len(guardias.guardias_del_anio(anio).get(agente.id, ()))
+    nombre = guardias.nombre_legible(agente.nombre_completo)
+    if total > 5:
+        flash(f'{nombre} quedó con {total} días de guardia (más de 5).', 'warning')
+    else:
+        flash(f'{nombre} quedó con {total} día(s) de guardia.', 'success')
+    return redirect(url_for('ver_guardias', anio=anio))
+
+
+@app.route('/admin/guardias/<int:anio>/quitar', methods=['POST'])
+def quitar_guardia(anio):
+    rechazo = _solo_admin()
+    if rechazo:
+        return rechazo
+
+    agente = db.session.get(Agente, request.form.get('id_agente', type=int) or 0)
+    numero = request.form.get('semana', type=int) or 0
+    semanas = guardias.semanas_de_enero(anio)
+    if agente and 1 <= numero <= len(semanas):
+        quitadas = Guardia.query.filter(
+            Guardia.id_agente == agente.id, Guardia.fecha.in_(semanas[numero - 1])
+        ).all()
+        for guardia in quitadas:
+            db.session.delete(guardia)
+        if quitadas:
+            registrar_actividad(
+                'guardia', f'Quitó a {agente.nombre_completo} de la semana {numero} de enero {anio}'
+            )
+        db.session.commit()
+    return redirect(url_for('ver_guardias', anio=anio))
+
+
+@app.route('/admin/guardias/<int:anio>/publicar', methods=['POST'])
+def publicar_guardias(anio):
+    rechazo = _solo_admin()
+    if rechazo:
+        return rechazo
+
+    publicada = db.session.get(GuardiaPublicada, anio)
+    if publicada:
+        db.session.delete(publicada)
+        registrar_actividad('guardia', f'Ocultó a los agentes las guardias de enero {anio}')
+        flash('Las guardias quedaron en borrador.', 'success')
+    else:
+        db.session.add(GuardiaPublicada(anio=anio))
+        registrar_actividad('guardia', f'Publicó las guardias de enero {anio}')
+        flash('Guardias publicadas: los agentes ya pueden verlas.', 'success')
+    db.session.commit()
+    return redirect(url_for('ver_guardias', anio=anio))
+
+
+@app.route('/admin/guardias/<int:anio>/cargar-lao', methods=['POST'])
+def cargar_lao_guardias(anio):
+    rechazo = _solo_admin()
+    if rechazo:
+        return rechazo
+
+    if ejercicio_vigente() != anio:
+        flash(f'Para cargar la LAO de enero {anio} primero hay que cerrar el ejercicio {anio - 1}.', 'warning')
+        return redirect(url_for('ver_guardias', anio=anio))
+    try:
+        creadas, problemas = guardias.cargar_lao(anio)
+        registrar_actividad(
+            'guardia', f'Cargó la LAO de enero {anio} según las guardias ({creadas} licencia(s))'
+        )
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        flash(f'No se cargó ninguna licencia: {e}', 'danger')
+        return redirect(url_for('ver_guardias', anio=anio))
+
+    flash(f'Se cargaron {creadas} licencia(s) de LAO de enero.', 'success')
+    if problemas:
+        flash('Quedaron sin cargar: ' + '; '.join(problemas), 'warning')
+    return redirect(url_for('ver_guardias', anio=anio))
+
+
+@app.route('/admin/panel/orden', methods=['POST'])
+def guardar_orden_panel():
+    if 'id_agente' not in session or not _es_admin():
+        return jsonify({'success': False, 'error': 'No autorizado.'}), 403
+
+    datos = request.get_json(silent=True)
+    orden = datos.get('orden') if isinstance(datos, dict) else None
+    validas = (isinstance(orden, list) and all(c in SECCIONES_PANEL for c in orden)
+               and len(set(orden)) == len(orden))
+    if not validas:
+        return jsonify({'success': False, 'error': 'Orden no válido.'}), 400
+
+    admin = db.session.get(Agente, session['id_agente'])
+    admin.orden_panel = ','.join(orden) or None
+    db.session.commit()
+    return jsonify({'success': True})
+
+
 def _ruta_base_de_datos():
     return app.config['SQLALCHEMY_DATABASE_URI'][len('sqlite:///'):]
 
@@ -1314,8 +1525,9 @@ def cerrar_ejercicio():
         return redirect(url_for('panel_admin'))
 
     flash(
-        f'Ejercicio {anio} cerrado. LAO y Examen/Estudio se renovaron; Invierno y Compensatorios quedaron en 0 '
-        f'hasta que los asignes. El reporte anual se descarga automáticamente.',
+        f'Ejercicio {anio} cerrado. LAO quedó en {dias_habiles_enero(anio + 1)} días para todos (ajustá las '
+        f'excepciones en cada agente), a tomar hasta el 30/06/{anio + 1}. Examen/Estudio se renovó; Invierno y '
+        f'Compensatorios quedaron en 0 hasta que los asignes. El reporte anual se descarga automáticamente.',
         'success'
     )
     if not Feriado.query.filter(Feriado.fecha >= date(anio + 1, 1, 1), Feriado.fecha <= date(anio + 1, 12, 31)).count():
@@ -1556,6 +1768,18 @@ def editar_agente(id_agente):
             if int(cupo_str) != saldo.dias_asignados:
                 cambios.append(f'cupo {CATEGORIAS[codigo]["label"]}: {saldo.dias_asignados} → {int(cupo_str)}')
             saldo.dias_asignados = int(cupo_str)
+
+        if 'cargo' in request.form:
+            cargo = request.form.get('cargo', '').strip()[:100] or None
+            if cargo != agente_a_editar.cargo:
+                cambios.append(f'cargo "{agente_a_editar.cargo or ""}" → "{cargo or ""}"')
+                agente_a_editar.cargo = cargo
+
+        if 'situacion' in request.form:
+            situacion = request.form.get('situacion', '').strip()[:100] or None
+            if situacion != agente_a_editar.situacion:
+                cambios.append(f'situación "{agente_a_editar.situacion or ""}" → "{situacion or ""}"')
+                agente_a_editar.situacion = situacion
 
         nueva_clave = request.form.get('nueva_clave')
         if nueva_clave:

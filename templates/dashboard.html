@@ -44,6 +44,7 @@
                 <div id="userMenuDropdown" class="dropdown-menu">
                     <a href="#" id="openModalBtn" class="dropdown-item">+ Solicitar Nueva Licencia</a>
                     <a href="#" id="openCalendarioBtn" class="dropdown-item">📅 Ver Calendario</a>
+                    {% if guardias_publicadas %}<a href="{{ url_for('ver_guardias', anio=anio_guardias) }}" class="dropdown-item">🗓️ Guardias de enero</a>{% endif %}
                     <a href="{{ url_for('mi_perfil') }}" class="dropdown-item">Mis Datos</a>
                     <a href="{{ url_for('exportar_mi_historial') }}" class="dropdown-item">⬇️ Descargar mi historial</a>
                     {% if agente.es_admin %}
@@ -83,6 +84,7 @@
                     {{ saldo.disponibles }} de {{ saldo.asignados }} días disponibles
                     {% if saldo.pendientes > 0 %}<br><span class="saldo-pendiente-nota">({{ saldo.pendientes }} reservado{{ 's' if saldo.pendientes != 1 else '' }} en solicitudes pendientes)</span>{% endif %}
                     {% if saldo.pedidos_proximo %}<br><span class="saldo-pendiente-nota">({{ saldo.pedidos_proximo }} día{{ 's' if saldo.pedidos_proximo != 1 else '' }} pedido{{ 's' if saldo.pedidos_proximo != 1 else '' }} para {{ saldo.anio_proximo }})</span>{% endif %}
+                    {% if saldo.tomar_hasta %}<br><span class="saldo-pendiente-nota">Para tomar hasta el {{ saldo.tomar_hasta.strftime('%d/%m/%Y') }}</span>{% endif %}
                     {% if saldo.vencida %}<br><span class="saldo-vencido-nota">Plazo vencido el {{ saldo.fecha_limite.strftime('%d/%m/%Y') }}</span>{% endif %}
                 </p>
             </div>
