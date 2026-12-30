@@ -11,7 +11,7 @@ import bleach
 
 from extensions import db
 from models import (
-    CATEGORIAS, CATEGORIAS_LIMITE_DE_GOCE, CATEGORIAS_SIN_CUPO_AL_CIERRE, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia,
+    CATEGORIAS, CATEGORIAS_SIN_CUPO_AL_CIERRE, Ejercicio, Feriado, LimiteCategoria, SaldoLicencia,
     Solicitud,
 )
 
@@ -115,10 +115,9 @@ def dias_habiles_enero(anio: int, feriados=None) -> int:
 
 
 def fuera_del_plazo_de_goce(categoria: str, fecha_inicio: date, fecha_fin: date):
-    """Si la categoría se tiene que tomar antes de una fecha y el pedido se pasa,
-    devuelve esa fecha. Pedidos para años posteriores al del límite no cuentan."""
-    if categoria not in CATEGORIAS_LIMITE_DE_GOCE:
-        return None
+    """La fecha límite de una categoría es el último día para TOMARLA. Si el pedido
+    se pasa, devuelve esa fecha. Pedidos para años posteriores al del límite no
+    cuentan."""
     limite = _limite_categoria(categoria)
     if limite and fecha_inicio.year <= limite.year and fecha_fin > limite:
         return limite
@@ -126,8 +125,9 @@ def fuera_del_plazo_de_goce(categoria: str, fecha_inicio: date, fecha_fin: date)
 
 
 def bloquea_pedido(categoria: str) -> bool:
-    """Categorías cuyo plazo para PEDIR ya venció."""
-    return categoria not in CATEGORIAS_LIMITE_DE_GOCE and _categoria_vencida(categoria)
+    """Categorías que ya no se ofrecen: venció el plazo y tampoco hay cupo para el
+    año que viene. LAO y Examen siguen disponibles para fechas del año siguiente."""
+    return categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE and _categoria_vencida(categoria)
 
 
 def ajustar_lao_por_feriados(dias_antes: int) -> int:

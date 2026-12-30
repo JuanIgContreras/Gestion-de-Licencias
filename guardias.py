@@ -73,11 +73,12 @@ def iniciales(nombre_completo: str) -> str:
     return ((nombre.strip()[:1] or apellido.strip()[1:2]) + apellido.strip()[:1]).upper()
 
 
-def limite_de_goce(anio: int) -> date:
+def limite_de_goce(anio: int):
+    """La fecha límite de LAO que cargó el admin para ese año, o None."""
     limite = LimiteCategoria.query.filter_by(categoria='LAO').first()
     if limite and limite.fecha_limite.year == anio:
         return limite.fecha_limite
-    return date(anio, 6, 30)
+    return None
 
 
 def cupo_lao(agente, anio: int, total_habiles: int) -> int:

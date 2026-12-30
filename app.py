@@ -10,7 +10,7 @@ import click
 
 from extensions import db, bcrypt, csrf
 from models import (
-    CATEGORIAS, CATEGORIAS_LIMITE_DE_GOCE, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
+    CATEGORIAS, TIPOS_ACTIVIDAD, Agente, SaldoLicencia, Feriado, PeriodoVeda, LimiteCategoria,
     Solicitud, Novedad, RegistroActividad, Ejercicio, Guardia, GuardiaPublicada, SECCIONES_PANEL, TURNOS,
 )
 import cierre
@@ -385,7 +385,7 @@ def dashboard():
             'disponibles': disponibles,
             'pedidos_proximo': pedidos_proximo.get(codigo, 0),
             'anio_proximo': anio_proximo,
-            'tomar_hasta': fecha_limite if codigo in CATEGORIAS_LIMITE_DE_GOCE and not vencida else None,
+            'tomar_hasta': fecha_limite if not vencida else None,
         })
 
     lista_novedades = Novedad.query.order_by(Novedad.fecha_publicacion.desc()).all()
@@ -445,7 +445,7 @@ def nueva_solicitud():
         fecha_limite = _limite_categoria(categoria)
         _registrar_rechazo('Plazo de la categoría vencido', categoria)
         flash(
-            f'El plazo para solicitar {CATEGORIAS[categoria]["label"]} venció el '
+            f'El plazo para tomar {CATEGORIAS[categoria]["label"]} venció el '
             f'{fecha_limite.strftime("%d/%m/%Y")}. Consultá con RRHH si corresponde una excepción.',
             'danger'
         )
@@ -518,7 +518,7 @@ def editar_solicitud_modal():
         fecha_limite = _limite_categoria(categoria_nueva)
         _registrar_rechazo('Edición rechazada: plazo de la categoría vencido', categoria_nueva)
         flash(
-            f'El plazo para {CATEGORIAS[categoria_nueva]["label"]} venció el '
+            f'El plazo para tomar {CATEGORIAS[categoria_nueva]["label"]} venció el '
             f'{fecha_limite.strftime("%d/%m/%Y")}. Consultá con RRHH si corresponde una excepción.',
             'danger'
         )
@@ -1571,8 +1571,9 @@ def cerrar_ejercicio():
 
     flash(
         f'Ejercicio {anio} cerrado. LAO quedó en {dias_habiles_enero(anio + 1)} días para todos (ajustá las '
-        f'excepciones en cada agente), a tomar hasta el 30/06/{anio + 1}. Examen/Estudio se renovó; Invierno y '
-        f'Compensatorios quedaron en 0 hasta que los asignes. El reporte anual se descarga automáticamente.',
+        f'excepciones en cada agente). Examen/Estudio se renovó; Invierno y '
+        f'Compensatorios quedaron en 0 hasta que los asignes. Cargá las fechas límite en Vedas y plazos. '
+        f'El reporte anual se descarga automáticamente.',
         'success'
     )
     if not Feriado.query.filter(Feriado.fecha >= date(anio + 1, 1, 1), Feriado.fecha <= date(anio + 1, 12, 31)).count():
@@ -1607,10 +1608,10 @@ def habilitar_invierno():
     dias = request.form.get('dias', type=int)
     fecha_limite = _fecha_o_none(request.form.get('fecha_limite'))
     if dias is None or not 0 <= dias <= 365 or fecha_limite is None:
-        flash('Indicá la cantidad de días y la fecha límite para pedirlos.', 'danger')
+        flash('Indicá la cantidad de días y la fecha límite para tomarlos.', 'danger')
         return redirect(url_for('panel_admin'))
     if fecha_limite < fecha_de_hoy():
-        flash('La fecha límite para pedir Invierno no puede estar en el pasado.', 'danger')
+        flash('La fecha límite para tomar Invierno no puede estar en el pasado.', 'danger')
         return redirect(url_for('panel_admin'))
 
     activos = Agente.query.filter_by(esta_activo=True).all()
@@ -1626,11 +1627,11 @@ def habilitar_invierno():
     registrar_actividad(
         'plazos',
         f'Habilitó {CATEGORIAS["INVIERNO"]["label"]}: {dias} día(s) para {len(activos)} agentes activos, '
-        f'para pedir hasta el {fecha_limite.strftime("%d/%m/%Y")}'
+        f'para tomar hasta el {fecha_limite.strftime("%d/%m/%Y")}'
     )
     db.session.commit()
     flash(
-        f'Invierno habilitado: {dias} día(s) para {len(activos)} agentes activos, se puede pedir hasta el '
+        f'Invierno habilitado: {dias} día(s) para {len(activos)} agentes activos, se puede tomar hasta el '
         f'{fecha_limite.strftime("%d/%m/%Y")}. Los casos particulares se ajustan desde "Editar" en cada agente.',
         'success'
     )

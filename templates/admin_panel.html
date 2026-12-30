@@ -350,18 +350,16 @@
             </button>
         </div>
         <div class="section-content">
-            <p style="color:#6c757d; margin-top:0;">
-                En <strong>{{ categorias.LAO.label }}</strong> la fecha es hasta cuándo se pueden <strong>tomar</strong> los días;
-                en las demás, hasta cuándo se pueden pedir. Pasado el plazo, los días
-                disponibles se muestran en 0 — sin borrar nada. Para una prórroga, alcanza con mover la fecha.
-                Dejá el campo vacío para que la categoría no tenga vencimiento. Vos seguís pudiendo cargar de
-                oficio en cualquier categoría aunque esté vencida.
+            <p class="plazos-ayuda">
+                La fecha es el <strong>último día para tomar</strong> la licencia. Pasada, el agente ve 0 días
+                disponibles. No se borra nada: para prorrogar, cambiá la fecha. Si la dejás vacía, no vence.
+                Vos podés cargar de oficio igual.
             </p>
             <form action="{{ url_for('guardar_limites') }}" method="POST">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div class="form-group" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+                <div class="plazos-grilla">
                     {% for codigo, meta in categorias.items() %}
-                    <div>
+                    <div class="form-group plazo">
                         <label for="limite-{{ codigo }}">{{ meta.label }}</label>
                         <input type="date" id="limite-{{ codigo }}" name="limite_{{ codigo }}"
                                value="{{ limites[codigo].strftime('%Y-%m-%d') if limites.get(codigo) else '' }}">
@@ -631,7 +629,7 @@
         <input type="number" id="invierno-dias" name="dias" min="0" max="365" required>
       </div>
       <div class="form-group">
-        <label for="invierno-limite">Se puede pedir hasta</label>
+        <label for="invierno-limite">Se puede tomar hasta</label>
         <input type="date" id="invierno-limite" name="fecha_limite" min="{{ hoy.isoformat() }}" required>
       </div>
       <button type="submit" class="submit-btn">Habilitar</button>

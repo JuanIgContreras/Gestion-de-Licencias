@@ -97,11 +97,12 @@ registrar licencias, usando Carga de Oficio.
 ## 7. Plazos de vigencia por categoría (y prórroga)
 
 Cada categoría puede tener, opcionalmente, una **fecha límite** configurada
-por el administrador (por ejemplo, Invierno vence el 30/09). Pasado ese
-plazo:
+por el administrador (por ejemplo, Invierno vence el 30/09). En todas las
+categorías es el **último día para tomar** la licencia, no para pedirla: no se
+acepta un pedido con fechas posteriores. Pasado el plazo:
 
-- El agente **ya no puede solicitar** esa categoría (ni cargar una nueva
-  solicitud, ni editar una pendiente hacia esa categoría).
+- Invierno y Compensatorios dejan de ofrecerse al agente. LAO y Examen/Estudio
+  se siguen pudiendo pedir solo para fechas del año siguiente.
 - Sus días **disponibles se muestran en 0** en el dashboard, aunque el cupo
   y lo ya usado no se tocan por abajo.
 
@@ -141,12 +142,13 @@ que se cierra. Reglas:
 
 - **Todos los días no usados al 31/12 se pierden.**
 - **LAO** pasa a ser, para todos, la cantidad de **días hábiles de enero** del año nuevo (ej. 20 en 2027).
-  Las excepciones (agentes con menos días) las define el administrador después del cierre. Se puede
-  **tomar** hasta el 30/06 (el admin puede prorrogar la fecha en Plazos de Vigencia). Si en enero se carga o
+  Las excepciones (agentes con menos días) las define el administrador después del cierre. Si en enero se carga o
   quita un feriado, el cupo de LAO de todos cambia en la misma cantidad.
 - **Examen/Estudio** se renueva con el mismo cupo asignado de cada agente.
 - **Compensatorios** quedan en 0: el administrador asigna a cada agente lo que corresponda.
 - **Invierno** queda en 0 hasta que el administrador lo habilite (ver más abajo).
+- Las **fechas límite** (LAO, Invierno, Compensatorios, Examen/Estudio) las define el administrador. El
+  cierre no pone ninguna: borra las vencidas del año que se cierra y respeta las cargadas para el nuevo.
 - Las **cuentas desactivadas** (ej. licencia sin goce de haberes) quedan en 0 en todas las categorías.
   Si el agente vuelve, el administrador le asigna lo que corresponda.
 - Se **bloquea** si queda alguna solicitud pendiente con fechas del año que se cierra.
@@ -165,9 +167,9 @@ arrancan en 0, no se pueden pedir para el año siguiente hasta que se asignen.
 
 ### Habilitar Invierno
 
-El administrador indica la cantidad de días y **hasta qué fecha se pueden pedir**. La cantidad se asigna a
+El administrador indica la cantidad de días y **hasta qué fecha se pueden tomar**. La cantidad se asigna a
 todos los agentes activos (los casos particulares se ajustan desde "Editar" en cada agente). Pasada esa
-fecha, los días no pedidos se muestran en 0 al agente.
+fecha, los días no usados se muestran en 0 al agente.
 
 ## 11. Notificaciones al agente
 
@@ -225,7 +227,7 @@ registra desde que se incorporó la función; lo anterior no se puede reconstrui
 
 En enero se toman las vacaciones (LAO) y se cubren guardias semanales. El cupo de LAO de cada año es la
 cantidad de días hábiles de enero, así que los días trabajados en la guardia son los que le quedan al agente
-para tomar después (hasta el 30/06, con posibilidad de prórroga).
+para tomar después (hasta la fecha límite de LAO que cargue el admin).
 
 - El admin arma las guardias por semana (se pueden marcar días sueltos). El máximo habitual son 5 días;
   superarlo genera un aviso, no un bloqueo.

@@ -71,7 +71,7 @@
                     {% if saldo.pendientes > 0 %}<p>{{ saldo.pendientes }} reservado{{ 's' if saldo.pendientes != 1 else '' }} en solicitudes pendientes</p>{% endif %}
                     {% if saldo.pedidos_proximo %}<p>({{ saldo.pedidos_proximo }} día{{ 's' if saldo.pedidos_proximo != 1 else '' }} pedido{{ 's' if saldo.pedidos_proximo != 1 else '' }} para {{ saldo.anio_proximo }})</p>{% endif %}
                     {% if saldo.vencida %}<span class="ini-pill rojo">Plazo vencido el {{ saldo.fecha_limite.strftime('%d/%m/%Y') }}</span>
-                    {% elif saldo.tomar_hasta %}<span class="ini-pill azul">Tomar antes del {{ saldo.tomar_hasta.strftime('%d/%m') }}</span>{% endif %}
+                    {% elif saldo.tomar_hasta %}<span class="ini-pill azul">Tomar hasta el {{ saldo.tomar_hasta.strftime('%d/%m') }}</span>{% endif %}
                 </div>
             </div>
             {% endfor %}

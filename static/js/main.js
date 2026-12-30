@@ -484,8 +484,9 @@ const CierreEjercicioManagement = {
             Swal.fire({
                 title: `Cerrar Ejercicio ${anio}`,
                 html: `Todos los días <strong>no usados</strong> de ${anio} se pierden.<br><br>` +
-                    `LAO queda en <strong>${btn.dataset.lao} días</strong> para todos (los días hábiles de enero ${anio + 1}), a tomar hasta el 30/06/${anio + 1}. ` +
-                    `Examen/Estudio se renueva. Invierno y Compensatorios quedan en 0 hasta que los asignes.<br><br>` +
+                    `LAO queda en <strong>${btn.dataset.lao} días</strong> para todos (los días hábiles de enero ${anio + 1}). ` +
+                    `Examen/Estudio se renueva. Invierno y Compensatorios quedan en 0 hasta que los asignes. ` +
+                    `Las fechas límite las cargás vos en Vedas y plazos.<br><br>` +
                     `Antes de modificar nada se genera y descarga el <strong>reporte anual</strong>.<br><br>` +
                     `Esta acción no se puede deshacer. ¿Confirmar?`,
                 icon: 'warning',

@@ -1,7 +1,8 @@
 """Cierre de ejercicio: reporte anual, copia permanente de la base y reinicio de
 saldos para el año nuevo.
 
-Reglas: LAO pasa a los días hábiles de enero del año nuevo, a tomar hasta el 30/06.
+Reglas: LAO pasa a los días hábiles de enero del año nuevo. Las fechas límite las
+define el admin: el cierre no pone ninguna.
 Al 31/12 se pierden todos los días no usados; LAO y Examen/Estudio se
 renuevan con el mismo cupo; Invierno y Compensatorios quedan en 0 hasta que el
 admin los asigne; los días ya pedidos para el año nuevo se descuentan de él.
@@ -137,13 +138,12 @@ def aplicar_cierre(anio: int, cerrado_por: str) -> int:
         elif saldo.categoria in CATEGORIAS_SIN_CUPO_AL_CIERRE:
             saldo.dias_asignados = 0
 
-    # Invierno: el admin define de nuevo días y plazo. El resto de los plazos
-    # solo se borran si ya vencieron con el año que se cierra.
+    # Se borran las fechas que vencieron con el año que se cierra. Las que el admin
+    # ya cargó para el año nuevo se respetan.
     for limite in LimiteCategoria.query.all():
-        if limite.categoria in ('INVIERNO', 'LAO') or limite.fecha_limite <= date(anio, 12, 31):
+        if limite.fecha_limite <= date(anio, 12, 31):
             db.session.delete(limite)
     db.session.flush()
-    db.session.add(LimiteCategoria(categoria='LAO', fecha_limite=date(anio + 1, 6, 30)))
 
     ejercicio = db.session.get(Ejercicio, anio)
     if not ejercicio:

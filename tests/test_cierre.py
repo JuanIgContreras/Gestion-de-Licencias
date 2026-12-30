@@ -355,7 +355,19 @@ def test_el_cierre_deja_lao_en_los_dias_habiles_de_enero_para_todos_y_fija_el_30
     assert _saldo(app, con_menos, 'LAO')[0] == esperado
     assert _saldo(app, sin_nada, 'LAO')[0] == esperado
     with app.app_context():
-        assert LimiteCategoria.query.filter_by(categoria='LAO').first().fecha_limite == dt.date(SIGUIENTE, 6, 30)
+        assert LimiteCategoria.query.filter_by(categoria='LAO').first() is None  # la carga el admin
+
+
+def test_el_cierre_respeta_las_fechas_que_cargo_el_admin(app):
+    nuevas = {c: dt.date(SIGUIENTE, 6, 15) for c in ('LAO', 'INVIERNO', 'COMPENSATORIO')}
+    with app.app_context():
+        for categoria, fecha in nuevas.items():
+            db.session.add(LimiteCategoria(categoria=categoria, fecha_limite=fecha))
+        db.session.add(LimiteCategoria(categoria='EXAMEN_ESTUDIO', fecha_limite=dt.date(VIGENTE, 12, 31)))
+        db.session.commit()
+        cierre.aplicar_cierre(VIGENTE, 'prueba')
+        db.session.commit()
+        assert {l.categoria: l.fecha_limite for l in LimiteCategoria.query.all()} == nuevas
 
 
 def test_lao_se_tiene_que_tomar_antes_del_30_de_junio(app, client, agente_id):

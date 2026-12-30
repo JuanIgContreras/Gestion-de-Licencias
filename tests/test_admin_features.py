@@ -3,6 +3,8 @@ veda administrativa, plazos de vigencia por categoría, reclasificación al
 aprobar y cierre de ejercicio."""
 import datetime as dt
 
+import pytest
+
 import app as app_mod
 from conftest import login_como
 import motor_licencias as motor
@@ -417,3 +419,25 @@ def test_turno_se_guarda_y_se_muestra(app, client, admin_id, agente_id):
     client.post(f'/admin/editar-agente/{agente_id}', data=dict(datos, turno='Noche'))
     with app.app_context():
         assert app_mod.db.session.get(app_mod.Agente, agente_id).turno is None
+
+
+@pytest.mark.parametrize('categoria', ['INVIERNO', 'COMPENSATORIO'])
+def test_la_fecha_limite_es_para_tomar_la_licencia(app, client, agente_id, proximo_dia_habil, categoria):
+    lunes = proximo_dia_habil(35)
+    with app.app_context():
+        db.session.add(LimiteCategoria(categoria=categoria, fecha_limite=lunes))
+        db.session.commit()
+    login_como(client, agente_id, 'agente_test')
+
+    # todavía se puede pedir, pero no para días posteriores a la fecha
+    martes = lunes + dt.timedelta(days=1)
+    r = client.post('/nueva-solicitud', data={
+        'tipo_licencia': categoria, 'fecha_inicio': martes.isoformat(), 'fecha_fin': martes.isoformat(),
+    }, follow_redirects=True)
+    assert 'se puede tomar hasta el' in r.get_data(as_text=True)
+
+    client.post('/nueva-solicitud', data={
+        'tipo_licencia': categoria, 'fecha_inicio': lunes.isoformat(), 'fecha_fin': lunes.isoformat(),
+    })
+    with app.app_context():
+        assert [s.fecha_inicio for s in Solicitud.query.filter_by(id_agente=agente_id)] == [lunes]

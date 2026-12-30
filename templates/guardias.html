@@ -30,7 +30,7 @@
         <span class="gd-estado {{ 'ok' if publicada else '' }}">
             {{ 'Publicado: los agentes lo ven' if publicada else 'Borrador: los agentes todavía no lo ven' }}
         </span>
-        <span class="gd-sub">{{ datos.de_guardia }} de guardia · {{ datos.sin_guardia|length }} de vacaciones todo el mes ·{% if datos.otra_situacion %} {{ datos.otra_situacion|length }} en otra licencia ·{% endif %} LAO se toma hasta el {{ limite.strftime('%d/%m/%Y') }}</span>
+        <span class="gd-sub">{{ datos.de_guardia }} de guardia · {{ datos.sin_guardia|length }} de vacaciones todo el mes ·{% if datos.otra_situacion %} {{ datos.otra_situacion|length }} en otra licencia ·{% endif %}{% if limite %} LAO se toma hasta el {{ limite.strftime('%d/%m/%Y') }}{% else %} LAO sin fecha límite cargada{% endif %}</span>
         <form method="POST" action="{{ url_for('publicar_guardias', anio=anio) }}" class="confirmar-form"
               data-mensaje="{{ 'Los agentes dejarán de ver las guardias.' if publicada else 'Todos los agentes van a ver este tablero.' }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -55,7 +55,7 @@
         </div>
         {% if not yo.situacion %}
         <div style="text-align:right;">
-            <div class="gd-chico">Te quedan para usar hasta el {{ limite.strftime('%d/%m') }}</div>
+            <div class="gd-chico">Te quedan para usar{% if limite %} hasta el {{ limite.strftime('%d/%m') }}{% endif %}</div>
             <div class="gd-nro">{{ yo.quedan }} día{{ 's' if yo.quedan != 1 else '' }}</div>
         </div>
         {% endif %}

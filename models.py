@@ -46,9 +46,6 @@ class Agente(db.Model):
 
 # Al cerrar el ejercicio estas categorías quedan en 0 hasta que el admin las asigne.
 CATEGORIAS_SIN_CUPO_AL_CIERRE = ('INVIERNO', 'COMPENSATORIO')
-# En estas categorías la fecha límite es hasta cuándo se pueden TOMAR los días
-# (en el resto es hasta cuándo se pueden pedir).
-CATEGORIAS_LIMITE_DE_GOCE = ('LAO',)
 
 
 class Ejercicio(db.Model):
