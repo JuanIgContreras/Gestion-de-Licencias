@@ -484,7 +484,7 @@ const CierreEjercicioManagement = {
             Swal.fire({
                 title: `Cerrar Ejercicio ${anio}`,
                 html: `Todos los días <strong>no usados</strong> de ${anio} se pierden.<br><br>` +
-                    `LAO queda en <strong>${btn.dataset.lao} días</strong> para todos (los días hábiles de enero ${anio + 1}). ` +
+                    `La licencia anual queda en <strong>${btn.dataset.lao} días</strong> para todos (los días hábiles de enero ${anio + 1}). ` +
                     `Examen/Estudio se renueva. Invierno y Compensatorios quedan en 0 hasta que los asignes. ` +
                     `Las fechas límite las cargás vos en Vedas y plazos.<br><br>` +
                     `Antes de modificar nada se genera y descarga el <strong>reporte anual</strong>.<br><br>` +
@@ -576,7 +576,7 @@ const TableFilter = {
         filas.forEach(fila => {
             const coincide = !query || fila.textContent.toLowerCase().includes(query);
             fila.style.display = coincide ? '' : 'none';
-            if (coincide) visibles++;
+            if (coincide && !fila.classList.contains('fuera-de-anio')) visibles++;
         });
 
         let filaVacia = tbody.querySelector('.filter-empty-row');
@@ -1240,3 +1240,28 @@ const PreviewRequests = {
         // arriba en este archivo; este objeto queda como punto de extensión.
     }
 };
+
+// Listas de solicitudes por año: las filas sin data-anios (pendientes) se ven siempre.
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.filtro-anio').forEach(selector => {
+        selector.addEventListener('change', () => {
+            const ambito = document.getElementById(selector.dataset.ambito);
+            ambito.querySelectorAll('tr[data-anios]').forEach(fila => {
+                const [desde, hasta] = fila.dataset.anios.split(' ').map(Number);
+                const anio = Number(selector.value);
+                fila.classList.toggle('fuera-de-anio', !!selector.value && !(desde <= anio && anio <= hasta));
+            });
+            ambito.querySelectorAll('tr.sin-anio').forEach(vacia => {
+                const cuerpo = vacia.parentElement;
+                const hayFilas = cuerpo.querySelector('tr[data-anios], tr[data-estado]');
+                const visibles = cuerpo.querySelector('tr[data-anios]:not(.fuera-de-anio), tr[data-estado="Pendiente"]');
+                vacia.style.display = hayFilas && !visibles ? '' : 'none';
+            });
+            ambito.querySelectorAll('[data-conteo]').forEach(total => {
+                total.textContent = ambito.querySelectorAll(
+                    `tr[data-estado="${total.dataset.conteo}"]:not(.fuera-de-anio)`).length;
+            });
+            document.querySelectorAll('.filter-input').forEach(campo => campo.dispatchEvent(new Event('input')));
+        });
+    });
+});

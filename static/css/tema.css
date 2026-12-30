@@ -173,6 +173,13 @@ body.login-page { background: #fff; display: block; }
 .form-group.plazo label { margin: 0; font-weight: 700; line-height: 1.3; }
 .form-group.plazo input { margin-top: auto; }
 
+.gd-barra .header-btn, .gd-barra .gd-btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; box-sizing: border-box; padding: 0 20px; border-radius: 30px; font-size: 0.85em; font-weight: 600; line-height: 1; white-space: nowrap; }
+
+.barra-anio { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 0 12px; color: #5b6070; font-size: 0.9em; }
+.barra-anio select { width: auto; padding: 6px 10px; border-radius: 10px; border: 1px solid #d9dbe6; background: #fff; }
+tr.fuera-de-anio { display: none !important; }
+.anio-cerrado { color: #8a8f9c; font-size: 0.85em; }
+
 @media print {
     body { font-size: 14px; }
     .requests-table.reporte-tabla { font-size: 0.76em; }

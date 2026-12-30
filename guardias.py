@@ -184,7 +184,7 @@ def planificar(anio: int) -> list:
             avisos.append(f'{len(cubiertos)} día(s) ya cargados por otra solicitud')
         problema = None
         if len(libres) > disponibles:
-            problema = f'LAO insuficiente: tiene {disponibles}, necesita {len(libres)}'
+            problema = f'Licencia anual insuficiente: tiene {disponibles}, necesita {len(libres)}'
         rangos = tramos(libres, habiles)
         plan.append({
             'agente': agente,

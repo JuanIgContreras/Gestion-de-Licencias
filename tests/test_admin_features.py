@@ -2,6 +2,7 @@
 veda administrativa, plazos de vigencia por categoría, reclasificación al
 aprobar y cierre de ejercicio."""
 import datetime as dt
+import re
 
 import pytest
 
@@ -441,3 +442,37 @@ def test_la_fecha_limite_es_para_tomar_la_licencia(app, client, agente_id, proxi
     })
     with app.app_context():
         assert [s.fecha_inicio for s in Solicitud.query.filter_by(id_agente=agente_id)] == [lunes]
+
+
+def test_la_sigla_lao_no_aparece_en_ninguna_pantalla(app, client, admin_id, agente_id, proximo_dia_habil):
+    with app.app_context():
+        db.session.add(app_mod.RegistroActividad(
+            actor='x', tipo='guardia', detalle='Cargó la LAO de enero (Licencia Anual Ordinaria (LAO))'))
+        db.session.commit()
+    login_como(client, admin_id, 'admin_test')
+    lunes = proximo_dia_habil(14)
+    client.post('/nueva-solicitud', data={
+        'tipo_licencia': 'LAO', 'fecha_inicio': lunes.isoformat(), 'fecha_fin': lunes.isoformat(),
+    })
+    anio = app_mod._anio_de_guardias()
+    for ruta in ('/dashboard', '/admin', f'/guardias?anio={anio}&previa=1', '/admin/reporte', '/admin/actividad'):
+        html = client.get(ruta).get_data(as_text=True)
+        visible = re.sub(r'<script.*?</script>|<[^>]*>', ' ', html, flags=re.S)
+        assert not re.search(r'\bLAO\b', visible), ruta
+
+
+def test_las_listas_muestran_por_defecto_el_anio_en_curso(app, client, admin_id, agente_id):
+    vigente = dt.date.today().year + 1  # ejercicio vigente en los tests
+    with app.app_context():
+        for anio, estado in ((vigente - 1, 'Aprobada'), (vigente, 'Aprobada'), (vigente - 1, 'Pendiente')):
+            db.session.add(Solicitud(
+                id_agente=agente_id, tipo_licencia='LAO', estado=estado, dias_solicitados=1,
+                fecha_inicio=dt.date(anio, 3, 10), fecha_fin=dt.date(anio, 3, 10)))
+        db.session.commit()
+
+    for quien, ruta in (((agente_id, 'agente_test'), '/dashboard'), ((admin_id, 'admin_test'), '/admin')):
+        login_como(client, *quien)
+        html = client.get(ruta).get_data(as_text=True)
+        viejas = re.findall(rf'data-anios="{vigente - 1} {vigente - 1}"( class="fuera-de-anio")?', html)
+        nuevas = re.findall(rf'data-anios="{vigente} {vigente}"( class="fuera-de-anio")?', html)
+        assert viejas == [' class="fuera-de-anio"'] and nuevas == [''], ruta

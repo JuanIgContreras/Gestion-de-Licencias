@@ -69,7 +69,7 @@
                 <td>{{ r.actor }}</td>
                 <td class="actividad-fecha">{{ r.ip or '—' }}</td>
                 <td><span class="act-badge act-{{ r.tipo }}">{{ tipos.get(r.tipo, r.tipo) }}</span></td>
-                <td>{{ r.detalle }}</td>
+                <td>{{ r.detalle|sin_sigla }}</td>
             </tr>
             {% else %}
             <tr><td colspan="5" style="text-align: center;">No hay registros con esos filtros.</td></tr>

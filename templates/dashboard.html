@@ -110,10 +110,15 @@
                         </button>
                     </div>
                     <div class="section-content">
+                        <div class="barra-anio"><label for="anioMisSolicitudes">Año</label>
+    <select id="anioMisSolicitudes" class="filtro-anio" data-ambito="mis-licencias">
+        {% for a in anios_solicitudes %}<option value="{{ a }}" {% if a == ejercicio %}selected{% endif %}>{{ a }}</option>{% endfor %}
+        <option value="">Todos</option>
+    </select></div>
                         <div class="ini-conteos">
-                            <span>{{ conteos.aprobadas }} aprobadas</span>
-                            <span>{{ conteos.pendientes }} pendientes</span>
-                            <span>{{ conteos.rechazadas }} rechazadas</span>
+                            <span><b data-conteo="Aprobada">{{ conteos.aprobadas }}</b> aprobadas</span>
+                            <span><b data-conteo="Pendiente">{{ conteos.pendientes }}</b> pendientes</span>
+                            <span><b data-conteo="Rechazada">{{ conteos.rechazadas }}</b> rechazadas</span>
                         </div>
         <table class="requests-table">
             <thead>
@@ -128,7 +133,8 @@
 <tbody>
 {% for solicitud in solicitudes %}
     {% set label_tipo = categorias_todas.get(solicitud.tipo_licencia, {}).get('label', solicitud.tipo_licencia) %}
-    <tr>
+    <tr data-estado="{{ solicitud.estado }}"
+        {% if solicitud.estado != 'Pendiente' %}data-anios="{{ solicitud.fecha_inicio.year }} {{ (solicitud.fecha_fin or solicitud.fecha_inicio).year }}"{% if not (solicitud.fecha_inicio.year <= ejercicio <= (solicitud.fecha_fin or solicitud.fecha_inicio).year) %} class="fuera-de-anio"{% endif %}{% endif %}>
         <td data-label="Tipo de Licencia">{{ label_tipo }}{% if solicitud.es_oficio %} <span class="status-badge oficio">Oficio</span>{% endif %}</td>
         <td data-label="Fecha de Inicio">{{ solicitud.fecha_inicio.strftime('%d/%m/%Y') }}</td>
         <td data-label="Fecha de Fin">{{ solicitud.fecha_fin.strftime('%d/%m/%Y') if solicitud.fecha_fin else '-' }}</td>
@@ -192,6 +198,9 @@
         <td colspan="5" style="text-align: center; padding: 20px;">No tienes solicitudes registradas.</td>
     </tr>
 {% endfor %}
+<tr class="sin-anio" {% if not solicitudes or conteos.aprobadas + conteos.pendientes + conteos.rechazadas %}style="display:none;"{% endif %}>
+        <td colspan="5" style="text-align: center; padding: 20px;">No hay solicitudes en el año elegido.</td>
+    </tr>
 </tbody>
 
         </table>

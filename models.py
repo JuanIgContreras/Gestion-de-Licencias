@@ -11,7 +11,7 @@ from extensions import db
 # El sistema gestiona exclusivamente licencias por días completos, agrupadas
 # en estas 4 categorías fijas. "Permisos" (franquicias horarias) ya no existe.
 CATEGORIAS = {
-    'LAO':            {'label': 'Licencia Anual Ordinaria (LAO)', 'cupo_default': 22},
+    'LAO':            {'label': 'Licencia Anual Ordinaria', 'cupo_default': 22},
     'INVIERNO':       {'label': 'Licencia de Invierno (Feria)',   'cupo_default': 0},
     'COMPENSATORIO':  {'label': 'Compensatorios',                 'cupo_default': 0},
     'EXAMEN_ESTUDIO': {'label': 'Examen / Estudio',               'cupo_default': 20},

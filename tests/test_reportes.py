@@ -103,7 +103,7 @@ def test_exportar_reporte_incluye_columnas_esperadas(app, client, admin_id, agen
     df = pd.read_excel(io.BytesIO(r.data))
     assert 'Agente' in df.columns
     assert 'Última Conexión' in df.columns
-    assert 'Licencia Anual Ordinaria (LAO) - Disponibles' in df.columns
+    assert 'Licencia Anual Ordinaria - Disponibles' in df.columns
     assert len(df) == 2  # admin_id + agente_id
 
 
@@ -148,7 +148,7 @@ def test_reporte_no_muestra_disponibles_negativos(app, client, admin_id, agente_
     login_como(client, admin_id, 'admin_test')
     assert '-22' not in client.get('/admin/reporte').get_data(as_text=True)
     df = pd.read_excel(io.BytesIO(client.get('/admin/reporte/exportar').data))
-    assert (df['Licencia Anual Ordinaria (LAO) - Disponibles'] >= 0).all()
+    assert (df['Licencia Anual Ordinaria - Disponibles'] >= 0).all()
 
 
 def test_reportes_bloqueados_para_no_admin(client, agente_id):

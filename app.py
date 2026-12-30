@@ -1,4 +1,5 @@
 import os
+import re
 import io
 import shutil
 import secrets
@@ -22,7 +23,7 @@ from motor_licencias import (
     buscar_superposicion, mensaje_superposicion,
     fecha_de_hoy, ejercicio_vigente, esta_en_ejercicio_cerrado, dias_proximo_ejercicio,
     dias_vigentes, error_cupo_proximo,
-    dias_habiles_enero, fuera_del_plazo_de_goce, bloquea_pedido, ajustar_lao_por_feriados,
+    dias_habiles_enero, fuera_del_plazo_de_goce, bloquea_pedido, ajustar_lao_por_feriados, ultimo_dia_habil,
     _sanitizar_mensaje,
 )
 
@@ -336,10 +337,13 @@ def dashboard():
         return redirect(url_for('logout'))
 
     lista_solicitudes = Solicitud.query.filter_by(id_agente=id_del_agente).order_by(Solicitud.fecha_inicio.desc()).all()
+    vigente = ejercicio_vigente()
+    del_anio = [sol for sol in lista_solicitudes
+                if sol.estado == 'Pendiente' or _es_del_anio(sol, vigente)]
     conteos = {
-        'aprobadas': sum(1 for sol in lista_solicitudes if sol.estado == 'Aprobada'),
-        'pendientes': sum(1 for sol in lista_solicitudes if sol.estado == 'Pendiente'),
-        'rechazadas': sum(1 for sol in lista_solicitudes if sol.estado == 'Rechazada')
+        'aprobadas': sum(1 for sol in del_anio if sol.estado == 'Aprobada'),
+        'pendientes': sum(1 for sol in del_anio if sol.estado == 'Pendiente'),
+        'rechazadas': sum(1 for sol in del_anio if sol.estado == 'Rechazada')
     }
 
     # Notificaciones: solicitudes resueltas (aprobadas/rechazadas) desde la
@@ -414,6 +418,8 @@ def dashboard():
         agente=agente_actual,
         solicitudes=lista_solicitudes,
         conteos=conteos,
+        ejercicio=ejercicio_vigente(),
+        anios_solicitudes=_anios_de(lista_solicitudes),
         saldos=saldos_vista,
         categorias=categorias_agente,
         categorias_todas=CATEGORIAS,
@@ -767,6 +773,7 @@ def panel_admin():
         pendientes=solicitudes_pendientes,
         aprobadas=solicitudes_aprobadas,
         rechazadas=solicitudes_rechazadas,
+        anios_solicitudes=_anios_de(solicitudes_aprobadas + solicitudes_rechazadas),
         novedades=lista_novedades,
         agentes=lista_de_agentes,
         admin_id=admin_actual.id,
@@ -1301,15 +1308,33 @@ def _ajustar_lao(dias_enero_antes):
         registrar_actividad(
             'calendario',
             f'El cambio de feriados dejó enero {anio} con {dias_habiles_enero(anio)} días hábiles: '
-            f'el cupo de LAO cambió en {diferencia:+d} para todos'
+            f'el cupo de licencia anual cambió en {diferencia:+d} para todos'
         )
         db.session.commit()
-        flash(f'El cupo de LAO de todos los agentes cambió en {diferencia:+d} día(s).', 'info')
+        flash(f'El cupo de licencia anual de todos los agentes cambió en {diferencia:+d} día(s).', 'info')
 
 
 def _anio_de_guardias():
     hoy = fecha_de_hoy()
     return hoy.year + 1 if hoy.month >= 7 else hoy.year
+
+
+@app.template_filter('sin_sigla')
+def sin_sigla(texto):
+    """Muestra sin la sigla interna los textos guardados antes de quitarla."""
+    return re.sub(r'\bLAO\b', 'licencia anual', (texto or '').replace(' (LAO)', ''))
+
+
+def _es_del_anio(solicitud, anio):
+    return solicitud.fecha_inicio.year <= anio <= (solicitud.fecha_fin or solicitud.fecha_inicio).year
+
+
+def _anios_de(solicitudes):
+    """Años para el selector de las listas de solicitudes, del más nuevo al más viejo."""
+    anios = {ejercicio_vigente()}
+    for s in solicitudes:
+        anios.update((s.fecha_inicio.year, (s.fecha_fin or s.fecha_inicio).year))
+    return sorted(anios, reverse=True)
 
 
 @app.context_processor
@@ -1472,12 +1497,12 @@ def cargar_lao_guardias(anio):
         return rechazo
 
     if ejercicio_vigente() != anio:
-        flash(f'Para cargar la LAO de enero {anio} primero hay que cerrar el ejercicio {anio - 1}.', 'warning')
+        flash(f'Para cargar la licencia anual de enero {anio} primero hay que cerrar el ejercicio {anio - 1}.', 'warning')
         return redirect(url_for('ver_guardias', anio=anio))
     try:
         creadas, problemas = guardias.cargar_lao(anio)
         registrar_actividad(
-            'guardia', f'Cargó la LAO de enero {anio} según las guardias ({creadas} licencia(s))'
+            'guardia', f'Cargó la licencia anual de enero {anio} según las guardias ({creadas} licencia(s))'
         )
         db.session.commit()
     except Exception as e:
@@ -1485,7 +1510,7 @@ def cargar_lao_guardias(anio):
         flash(f'No se cargó ninguna licencia: {e}', 'danger')
         return redirect(url_for('ver_guardias', anio=anio))
 
-    flash(f'Se cargaron {creadas} licencia(s) de LAO de enero.', 'success')
+    flash(f'Se cargaron {creadas} licencia(s) anual(es) de enero.', 'success')
     if problemas:
         flash('Quedaron sin cargar: ' + '; '.join(problemas), 'warning')
     return redirect(url_for('ver_guardias', anio=anio))
@@ -1524,8 +1549,10 @@ def cerrar_ejercicio():
         return redirect(url_for('login'))
 
     anio = ejercicio_vigente()
-    if fecha_de_hoy() < date(anio, 12, 31):
-        msg = f'El ejercicio {anio} se puede cerrar recién a partir del 31/12/{anio}.'
+    apertura = ultimo_dia_habil(anio)
+    if fecha_de_hoy() < apertura:
+        msg = (f'El ejercicio {anio} se puede cerrar desde el último día hábil del año, '
+               f'el {apertura:%d/%m/%Y}.')
         registrar_actividad('rechazo', f'Cierre de ejercicio bloqueado: {msg}', commit=True)
         flash(msg, 'warning')
         return redirect(url_for('panel_admin'))
@@ -1570,7 +1597,7 @@ def cerrar_ejercicio():
         return redirect(url_for('panel_admin'))
 
     flash(
-        f'Ejercicio {anio} cerrado. LAO quedó en {dias_habiles_enero(anio + 1)} días para todos (ajustá las '
+        f'Ejercicio {anio} cerrado. La licencia anual quedó en {dias_habiles_enero(anio + 1)} días para todos (ajustá las '
         f'excepciones en cada agente). Examen/Estudio se renovó; Invierno y '
         f'Compensatorios quedaron en 0 hasta que los asignes. Cargá las fechas límite en Vedas y plazos. '
         f'El reporte anual se descarga automáticamente.',

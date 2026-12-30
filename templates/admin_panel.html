@@ -125,12 +125,18 @@
 
             <input type="text" class="filter-input" data-filter-target=".licencias-tabla" placeholder="🔎 Buscar por agente o tipo de licencia...">
 
+            <div id="licencias-historial">
             <div class="tabs">
                 <button class="tab-button active" data-tab="pendientes">Pendientes ({{ pendientes|length }})</button>
                 <button class="tab-button" data-tab="aprobadas">Aprobadas</button>
                 <button class="tab-button" data-tab="rechazadas">Rechazadas</button>
             </div>
 
+            <div class="barra-anio"><label for="anioLicencias">Año</label>
+    <select id="anioLicencias" class="filtro-anio" data-ambito="licencias-historial">
+        {% for a in anios_solicitudes %}<option value="{{ a }}" {% if a == ejercicio %}selected{% endif %}>{{ a }}</option>{% endfor %}
+        <option value="">Todos</option>
+    </select></div>
             <div id="pendientes" class="tab-content active">
                 <table class="requests-table licencias-tabla">
                     <thead>
@@ -190,23 +196,24 @@
                     </thead>
                     <tbody>
                         {% for s in aprobadas %}
-                        <tr data-filter-row>
+                        <tr data-filter-row data-anios="{{ s.fecha_inicio.year }} {{ (s.fecha_fin or s.fecha_inicio).year }}"{% if not (s.fecha_inicio.year <= ejercicio <= (s.fecha_fin or s.fecha_inicio).year) %} class="fuera-de-anio"{% endif %}>
                              <td style="text-align: left">{{ s.agente.nombre_completo }}</td>
                              <td style="text-align: left">{{ categorias.get(s.tipo_licencia, {}).get('label', s.tipo_licencia) }}{% if s.es_oficio %} <span class="status-badge oficio">Oficio</span>{% endif %}</td>
                              <td>{{ s.fecha_inicio.strftime('%d/%m/%Y') }}</td>
                              <td>{{ s.fecha_fin.strftime('%d/%m/%Y') if s.fecha_fin else '-' }}</td>
                              <td style="text-align: center;">{{ s.dias_solicitados }}</td>
                              <td class="actions-cell">
-                                <form class="rectify-form" action="{{ url_for('rectificar_solicitud', id_solicitud=s.id) }}" method="POST">
+                                {% if s.fecha_inicio.year >= ejercicio %}<form class="rectify-form" action="{{ url_for('rectificar_solicitud', id_solicitud=s.id) }}" method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="action-btn rectify">Rectificar</button>
-                                </form>
+                                </form>{% else %}<span class="anio-cerrado">Año cerrado</span>{% endif %}
                              </td>
                         </tr>
                         {% else %}
                         <tr><td colspan="6">No hay solicitudes aprobadas.</td></tr>
                         {% endfor %}
-                    </tbody>
+                    <tr class="sin-anio" {% if not aprobadas or aprobadas|selectattr('fecha_inicio.year', 'ge', ejercicio)|list %}style="display:none;"{% endif %}><td colspan="6">No hay solicitudes aprobadas en el año elegido.</td></tr>
+</tbody>
                 </table>
             </div>
 
@@ -224,25 +231,27 @@
                     </thead>
                     <tbody>
                         {% for s in rechazadas %}
-                        <tr data-filter-row>
+                        <tr data-filter-row data-anios="{{ s.fecha_inicio.year }} {{ (s.fecha_fin or s.fecha_inicio).year }}"{% if not (s.fecha_inicio.year <= ejercicio <= (s.fecha_fin or s.fecha_inicio).year) %} class="fuera-de-anio"{% endif %}>
                              <td style="text-align: left">{{ s.agente.nombre_completo }}</td>
                              <td style="text-align: left">{{ categorias.get(s.tipo_licencia, {}).get('label', s.tipo_licencia) }}</td>
                              <td>{{ s.fecha_inicio.strftime('%d/%m/%Y') }}</td>
                              <td>{{ s.fecha_fin.strftime('%d/%m/%Y') if s.fecha_fin else '-' }}</td>
                              <td style="text-align: center;">{{ s.dias_solicitados }}</td>
                              <td class="actions-cell">
-                                <form class="rectify-form" action="{{ url_for('rectificar_solicitud', id_solicitud=s.id) }}" method="POST">
+                                {% if s.fecha_inicio.year >= ejercicio %}<form class="rectify-form" action="{{ url_for('rectificar_solicitud', id_solicitud=s.id) }}" method="POST">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="action-btn rectify">Rectificar</button>
-                                </form>
+                                </form>{% else %}<span class="anio-cerrado">Año cerrado</span>{% endif %}
                              </td>
                         </tr>
                         {% else %}
                         <tr><td colspan="6">No hay solicitudes rechazadas.</td></tr>
                         {% endfor %}
-                    </tbody>
+                    <tr class="sin-anio" {% if not rechazadas or rechazadas|selectattr('fecha_inicio.year', 'ge', ejercicio)|list %}style="display:none;"{% endif %}><td colspan="6">No hay solicitudes rechazadas en el año elegido.</td></tr>
+</tbody>
                 </table>
             </div>
+        </div>
         </div>
     </div>
 

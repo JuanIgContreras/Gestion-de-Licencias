@@ -114,6 +114,16 @@ def dias_habiles_enero(anio: int, feriados=None) -> int:
     return contar_dias_habiles(date(anio, 1, 1), date(anio, 1, 31), feriados)
 
 
+def ultimo_dia_habil(anio: int, feriados=None) -> date:
+    """El último día hábil del año: desde ahí se puede cerrar el ejercicio."""
+    if feriados is None:
+        feriados = cargar_feriados()
+    dia = date(anio, 12, 31)
+    while not es_dia_habil(dia, feriados):
+        dia -= timedelta(days=1)
+    return dia
+
+
 def fuera_del_plazo_de_goce(categoria: str, fecha_inicio: date, fecha_fin: date):
     """La fecha límite de una categoría es el último día para TOMARLA. Si el pedido
     se pasa, devuelve esa fecha. Pedidos para años posteriores al del límite no

@@ -121,7 +121,7 @@ def test_mirar_el_tablero_y_la_vista_previa_no_guarda_nada(app, client, admin_id
     login_como(client, admin_id, 'admin_test')
     antes = _lao(app, agente_id)
     html = client.get(f'/guardias?anio={ANIO}&previa=1').get_data(as_text=True)
-    assert 'Vista previa de la carga de LAO' in html and 'Confirmar y cargar' in html
+    assert 'Vista previa de la carga de licencia anual' in html and 'Confirmar y cargar' in html
     assert _lao(app, agente_id) == antes and _solicitudes(app, agente_id) == []
 
 
@@ -168,7 +168,7 @@ def test_no_repite_dias_ya_cargados_y_saltea_a_quien_no_le_alcanza(
 
     r = _cargar(client, admin_id)
     html = r.get_data(as_text=True)
-    assert 'Quedaron sin cargar: Corto, Agente (LAO insuficiente: tiene 3' in html
+    assert 'Quedaron sin cargar: Corto, Agente (Licencia anual insuficiente: tiene 3' in html
     assert _solicitudes(app, corto) == []
     assert _lao(app, agente_id)[1] == len(habiles)  # 2 a mano + el resto, sin repetir
 

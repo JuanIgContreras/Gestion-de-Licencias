@@ -135,9 +135,9 @@ LAO pero corresponde Invierno). El sistema valida que haya saldo suficiente
 en la categoría nueva; si no lo hay, rechaza la reclasificación con un
 mensaje claro y la solicitud queda pendiente sin tocar nada.
 
-## 10. Cierre de ejercicio (31/12)
+## 10. Cierre de ejercicio
 
-Es una acción manual del administrador (no ocurre sola) y solo se permite **a partir del 31/12** del año
+Es una acción manual del administrador (no ocurre sola) y solo se permite **desde el último día hábil** del año
 que se cierra. Reglas:
 
 - **Todos los días no usados al 31/12 se pierden.**

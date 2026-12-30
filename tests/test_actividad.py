@@ -96,7 +96,7 @@ def test_cambios_de_agentes_feriados_veda_y_novedades_quedan_registrados(app, cl
     client.post('/admin/nueva_novedad', data={'titulo': 'Aviso', 'mensaje': 'hola'})
 
     todos = {t: [d for _, tt, d in _registros(app) if tt == t] for t in ('agente', 'calendario', 'novedad')}
-    assert any('Editó los datos de agente_test' in d and 'cupo Licencia Anual Ordinaria (LAO)' in d for d in todos['agente'])
+    assert any('Editó los datos de agente_test' in d and 'cupo Licencia Anual Ordinaria' in d for d in todos['agente'])
     assert any(d.startswith('Desactivó la cuenta de agente_test') for d in todos['agente'])
     assert any(d.startswith('Agregó el feriado') for d in todos['calendario'])
     assert any(d.startswith('Agregó un período de veda') for d in todos['calendario'])
@@ -219,8 +219,8 @@ def test_acciones_del_agente_quedan_registradas_con_su_ip(app, client, agente_id
     client.post(f'/eliminar_solicitud/{sol_id}', data={}, environ_overrides=ip)
 
     regs = _registros(app, tipo='uso')
-    assert regs[0][2].startswith('Cargó una solicitud: agente_test (Licencia Anual Ordinaria (LAO)')
-    assert 'antes agente_test (Licencia Anual Ordinaria (LAO)' in regs[1][2]
+    assert regs[0][2].startswith('Cargó una solicitud: agente_test (Licencia Anual Ordinaria')
+    assert 'antes agente_test (Licencia Anual Ordinaria' in regs[1][2]
     assert 'ahora agente_test (Licencia de Invierno (Feria)' in regs[1][2]
     assert regs[2][2].startswith('Canceló su solicitud pendiente: agente_test')
     assert _ips(app, 'uso') == ['192.168.9.50'] * 3
@@ -252,7 +252,7 @@ def test_editar_agente_muestra_los_valores_antes_y_despues(app, client, admin_id
     client.post(f'/admin/editar-agente/{agente_id}', data={
         'nombre_completo': 'agente_test', 'usuario': 'agente_test', 'cupo_LAO': '20'})
     detalle = _registros(app, tipo='agente')[0][2]
-    assert 'cupo Licencia Anual Ordinaria (LAO): 22 → 20' in detalle
+    assert 'cupo Licencia Anual Ordinaria: 22 → 20' in detalle
 
 
 def test_los_plazos_registran_que_fecha_cambio(app, client, admin_id):

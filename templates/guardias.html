@@ -30,13 +30,13 @@
         <span class="gd-estado {{ 'ok' if publicada else '' }}">
             {{ 'Publicado: los agentes lo ven' if publicada else 'Borrador: los agentes todavía no lo ven' }}
         </span>
-        <span class="gd-sub">{{ datos.de_guardia }} de guardia · {{ datos.sin_guardia|length }} de vacaciones todo el mes ·{% if datos.otra_situacion %} {{ datos.otra_situacion|length }} en otra licencia ·{% endif %}{% if limite %} LAO se toma hasta el {{ limite.strftime('%d/%m/%Y') }}{% else %} LAO sin fecha límite cargada{% endif %}</span>
+        <span class="gd-sub">{{ datos.de_guardia }} de guardia · {{ datos.sin_guardia|length }} de vacaciones todo el mes ·{% if datos.otra_situacion %} {{ datos.otra_situacion|length }} en otra licencia ·{% endif %}{% if limite %} Licencia anual: se toma hasta el {{ limite.strftime('%d/%m/%Y') }}{% else %} Licencia anual sin fecha límite cargada{% endif %}</span>
         <form method="POST" action="{{ url_for('publicar_guardias', anio=anio) }}" class="confirmar-form"
               data-mensaje="{{ 'Los agentes dejarán de ver las guardias.' if publicada else 'Todos los agentes van a ver este tablero.' }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="header-btn">{{ 'Ocultar a los agentes' if publicada else 'Publicar' }}</button>
         </form>
-        <a class="submit-btn gd-btn" href="{{ url_for('ver_guardias', anio=anio, previa=1) }}#previa">Cargar LAO…</a>
+        <a class="submit-btn gd-btn" href="{{ url_for('ver_guardias', anio=anio, previa=1) }}#previa">Cargar licencia anual</a>
     </div>
     {% endif %}
 
@@ -64,12 +64,12 @@
 
     {% if es_admin and previa is not none %}
     <div class="gd-caja no-imprimir" id="previa">
-        <h3>Vista previa de la carga de LAO</h3>
+        <h3>Vista previa de la carga de licencia anual</h3>
         {% if not cerrado %}
-            <p class="gd-aviso">Primero cerrá el ejercicio {{ anio - 1 }}: el cupo de LAO {{ anio }} y las excepciones se definen después del cierre.</p>
+            <p class="gd-aviso">Primero cerrá el ejercicio {{ anio - 1 }}: el cupo de licencia anual {{ anio }} y las excepciones se definen después del cierre.</p>
         {% endif %}
         <table class="requests-table">
-            <thead><tr><th style="text-align:left;">Agente</th><th style="text-align:left;">Se carga como LAO (enero)</th><th>Días</th><th>Le quedan</th><th style="text-align:left;">Observaciones</th></tr></thead>
+            <thead><tr><th style="text-align:left;">Agente</th><th style="text-align:left;">Se carga como licencia anual (enero)</th><th>Días</th><th>Le quedan</th><th style="text-align:left;">Observaciones</th></tr></thead>
             <tbody>
                 {% for f in previa %}
                 <tr>
@@ -83,7 +83,7 @@
             </tbody>
         </table>
         <div class="gd-barra">
-            <span class="gd-sub">Si ya habías cargado la LAO desde acá, se reemplaza por esta.</span>
+            <span class="gd-sub">Si ya habías cargado licencias desde acá, se reemplazan por estas.</span>
             <a href="{{ url_for('ver_guardias', anio=anio) }}" class="header-btn">Cancelar</a>
             {% if cerrado %}
             <form method="POST" action="{{ url_for('cargar_lao_guardias', anio=anio) }}" class="confirmar-form"

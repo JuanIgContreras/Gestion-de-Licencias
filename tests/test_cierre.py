@@ -82,12 +82,14 @@ def _vigente(app):
 
 # --- CIERRE ---
 
-def test_no_se_puede_cerrar_antes_del_31_de_diciembre(app, client, admin_id, agente_id, monkeypatch):
-    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: dt.date(VIGENTE, 12, 30))
+def test_no_se_puede_cerrar_antes_del_ultimo_dia_habil(app, client, admin_id, agente_id, monkeypatch):
+    with app.app_context():
+        vispera = motor.ultimo_dia_habil(VIGENTE) - dt.timedelta(days=1)
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: vispera)
     _poner_saldo(app, agente_id, 'LAO', dias_usados=5)
     login_como(client, admin_id, 'admin_test')
     r = client.post('/admin/cerrar-ejercicio', data={}, follow_redirects=True)
-    assert f'recién a partir del 31/12/{VIGENTE}' in r.get_data(as_text=True)
+    assert 'desde el último día hábil' in r.get_data(as_text=True)
     assert _saldo(app, agente_id, 'LAO')[1] == 5
     assert _vigente(app) == VIGENTE
 
@@ -127,8 +129,8 @@ def test_el_reporte_anual_conserva_los_saldos_previos_al_reinicio(
     hojas = pd.read_excel(io.BytesIO(r.data), sheet_name=None)
     assert list(hojas) == ['Saldos al cierre', f'Licencias {VIGENTE}', 'Resumen']
     fila = hojas['Saldos al cierre'].set_index('Agente').loc['agente_test']
-    assert fila['Licencia Anual Ordinaria (LAO) - Usados'] == 1
-    assert fila['Licencia Anual Ordinaria (LAO) - Perdidos'] == 21
+    assert fila['Licencia Anual Ordinaria - Usados'] == 1
+    assert fila['Licencia Anual Ordinaria - Perdidos'] == 21
     assert fila['Licencia de Invierno (Feria) - Asignados'] == 10
     # la licencia de prueba cae en el año calendario actual, anterior al vigente de test
     with app.app_context():
@@ -356,6 +358,26 @@ def test_el_cierre_deja_lao_en_los_dias_habiles_de_enero_para_todos_y_fija_el_30
     assert _saldo(app, sin_nada, 'LAO')[0] == esperado
     with app.app_context():
         assert LimiteCategoria.query.filter_by(categoria='LAO').first() is None  # la carga el admin
+
+
+def test_se_cierra_desde_el_ultimo_dia_habil(app, client, admin_id, monkeypatch):
+    with app.app_context():
+        habil = motor.ultimo_dia_habil(VIGENTE)
+        db.session.add(Feriado(fecha=habil, descripcion='Asueto', tipo='Asueto'))
+        db.session.commit()
+        apertura = motor.ultimo_dia_habil(VIGENTE)
+    assert apertura < habil  # el asueto corre la apertura al hábil anterior
+    login_como(client, admin_id, 'admin_test')
+
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: apertura - dt.timedelta(days=1))
+    client.post('/admin/cerrar-ejercicio')
+    with app.app_context():
+        assert motor.ejercicio_vigente() == VIGENTE
+
+    monkeypatch.setattr(app_mod, 'fecha_de_hoy', lambda: apertura)
+    client.post('/admin/cerrar-ejercicio')
+    with app.app_context():
+        assert motor.ejercicio_vigente() == SIGUIENTE
 
 
 def test_el_cierre_respeta_las_fechas_que_cargo_el_admin(app):
